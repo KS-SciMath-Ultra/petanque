@@ -25,12 +25,12 @@ jobs:
           gradle -p android assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
       - name: Put the APK on the website
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk PetanqueVision.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk PetanqueLens.apk
           git rm -q --ignore-unmatch apk-build-log.txt
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add PetanqueVision.apk
-          git commit -m "สร้าง PetanqueVision.apk อัตโนมัติ" || echo "no change"
+          git add PetanqueLens.apk
+          git commit -m "สร้าง PetanqueLens.apk อัตโนมัติ" || echo "no change"
           git push
       - name: Save the build log when the build fails
         if: failure()

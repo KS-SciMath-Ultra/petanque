@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Petanque Vision</title>
+<title>Petanque Lens</title>
 <meta name="claude:search" content="แอปมือถือวัดระยะลูกเปตองจากภาพถ่ายภาพเดียว หน้าตาแบบแอปทั่วไป มีแถบเมนูด้านล่าง หน้ากล้องเต็มจอพร้อมระดับน้ำ แอปหาลูกเป้าและลูกเปตองเอง แสดงระยะทุกลูก เทียบสองลูกที่เถียงกัน นับแต้ม เก็บประวัติ และมีหน้าแสดงวิธีคำนวณด้วยเมทริกซ์และสมการวงกลม">
 <meta name="theme-color" content="#f5f4ef">
 
@@ -91,7 +91,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
 .chip span{display:block;padding-top:.12em}
 .thumb{width:44px;height:44px;border-radius:8px;object-fit:cover;flex:none;background:var(--fill)}
 </style>
-    <div class="bar"><div class="side"><button class="menuBtn" aria-label="เมนู"><svg class="i"><use href="#i-menu"/></svg></button></div><h1>Petanque Vision</h1><div class="side r"></div></div>
+    <div class="bar"><div class="side"><button class="menuBtn" aria-label="เมนู"><svg class="i"><use href="#i-menu"/></svg></button></div><h1>Petanque Lens</h1><div class="side r"></div></div>
     <div class="hero">
       <svg aria-hidden="true"><use href="#logo"/></svg>
       <h2>ลูกไหนใกล้กว่า?</h2>
@@ -235,7 +235,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
     </div>
     <div class="cap"></div>
     <div class="group plain"><button class="row" id="clearHist"><span class="t" style="color:var(--tb)">ล้างประวัติทั้งหมด</span></button></div>
-    <p class="foot">Petanque Vision เวอร์ชัน 1.1</p>
+    <p class="foot">Petanque Lens เวอร์ชัน 1.3</p>
   </section>
 </div>
 
@@ -256,7 +256,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
 </style>
 <div id="scrim" hidden></div>
 <nav id="drawer" aria-label="เมนู">
-  <div class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>Petanque Vision</div>
+  <div class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>Petanque Lens</div>
   <button class="nav" data-tab="home"><svg class="i"><use href="#i-ruler"/></svg>วัดระยะ</button>
   <button class="nav" data-tab="hist"><svg class="i"><use href="#i-clock"/></svg>ประวัติ</button>
   <button class="nav" data-tab="help"><svg class="i"><use href="#i-help"/></svg>วิธีใช้</button>
@@ -1667,12 +1667,16 @@ async function startShoot() {
   catch (e) { removeEventListener('deviceorientation', onOri); removeEventListener('devicemotion', onMot); $('shootFile').click(); return; }
   $('camera').hidden = false; $('zeroSheet').hidden = true; document.body.style.overflow = 'hidden';
   const v = $('video'); v.srcObject = stream; await v.play().catch(() => {});
-  levelSince = 0; camStart = performance.now(); loop();
+  levelSince = 0; hold = null; bub = null; camStart = performance.now(); loop();
 }
 function closeCam() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; cancelAnimationFrame(raf); $('camera').hidden = true; document.body.style.overflow = ''; removeEventListener('deviceorientation', onOri); removeEventListener('devicemotion', onMot); }
-function snap() { const v = $('video'); if (!v.videoWidth) return; const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); c.tilt = tilt.b !== null ? { b: tilt.b - zero.b, g: tilt.g - zero.g, a: scrAngle() } : null; closeCam(); aimHint = true; setImage(c, null); }
+function snap(avg) { const v = $('video'); if (!v.videoWidth) return; const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); const av = avg && typeof avg.b === 'number' ? avg : null; c.tilt = tilt.b !== null ? { b: av ? av.b : tilt.b - zero.b, g: av ? av.g : tilt.g - zero.g, a: scrAngle() } : null; closeCam(); aimHint = true; setImage(c, null); }
 const scrAngle = () => (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (typeof window.orientation === 'number' ? window.orientation : 0);
-const OKDEG = 1.5, STILL = 6, WARM = 600;   // degrees of tilt, degrees per second of turning, ms for the camera to settle
+// the photo is taken only after the phone has stayed level and still for HOLD ms: a frame grabbed while the hand is still
+// swinging towards level comes from a moment when the phone was still tilted (the picture on screen lags the sensor)
+const OKDEG = 1.2, STILL = 5, WARM = 600, HOLD = 900, DRIFT = 0.6;   // degrees, degrees per second, ms, ms, degrees
+let hold = null, bub = null;
+const hueOf = a => Math.max(0, Math.min(120, 120 * (1 - (a - OKDEG) / (6 - OKDEG))));   // 120 green (level) ... 0 red (6° or more)
 function loop() {
   const W = lv.clientWidth, H = lv.clientHeight, dpr = devicePixelRatio || 1;
   if (lv.width !== Math.round(W * dpr)) { lv.width = Math.round(W * dpr); lv.height = Math.round(H * dpr); }
@@ -1682,38 +1686,51 @@ function loop() {
   const db = has ? tilt.b - zero.b : 0, dg = has ? tilt.g - zero.g : 0;
   const ang = Math.hypot(db, dg), ok = has && ang < OKDEG;
   const now = performance.now();
-  const still = !rot.length || Math.max(...rot) < STILL, warm = now - camStart > WARM && $('video').videoWidth > 0;
-  const tone = ok ? '#8bc34a' : '#ffffff';
-  // level ball: rolls towards the lower side of the phone and sits in the centre ring when the phone is level
-  const ballR = R * 0.16, ringR = R * 0.3;
+  const turning = rot.length ? Math.max(...rot) : 0, still = turning < STILL;
+  const warm = now - camStart > WARM && $('video').videoWidth > 0;
+  // level and still: keep the readings; leaving level, moving the hand or drifting more than DRIFT starts again
+  if (ok && still && warm) {
+    if (!hold || Math.hypot(db - hold.b0, dg - hold.g0) > DRIFT) hold = { t0: now, b0: db, g0: dg, s: [] };
+    hold.s.push([now, db, dg]);
+  } else hold = null;
+  const prog = hold ? Math.min(1, (now - hold.t0) / HOLD) : 0;
+  // tilt disc: a large see-through disc that slides towards the lower side of the phone and turns from red through
+  // yellow to green as the phone comes level; it sits on the target when the phone is level
   if (has) {
     const n = PQ.downFromTilt(db, dg, scrAngle()), m = Math.hypot(n[0], n[1]);
-    const off = R * 1.05 * Math.tanh(Math.asin(Math.min(1, m)) * 180 / Math.PI / 12);   // about R/12 per degree near level
-    const bx = cx + (m ? n[0] / m : 0) * off, by = cy + (m ? n[1] / m : 0) * off;
-    lctx.shadowColor = '#000000a0'; lctx.shadowBlur = 6;
-    lctx.fillStyle = ok ? '#8bc34aa8' : '#ffcc00c8'; lctx.strokeStyle = '#ffffff'; lctx.lineWidth = 2.5;
-    lctx.beginPath(); lctx.arc(bx, by, ballR, 0, 2 * Math.PI); lctx.fill(); lctx.stroke();
-    lctx.shadowBlur = 0;
+    const deg = Math.asin(Math.min(1, m)) * 180 / Math.PI, off = R * 1.5 * Math.tanh(deg / 8);
+    const tx = cx + (m ? n[0] / m : 0) * off, ty = cy + (m ? n[1] / m : 0) * off;
+    if (!bub) bub = { x: tx, y: ty }; else { bub.x += (tx - bub.x) * 0.35; bub.y += (ty - bub.y) * 0.35; }
+    const h = hueOf(ang), fa = 0.28 + 0.32 * prog;
+    lctx.fillStyle = `hsla(${h},90%,52%,${fa})`; lctx.strokeStyle = `hsl(${h},90%,42%)`; lctx.lineWidth = 3;
+    lctx.beginPath(); lctx.arc(bub.x, bub.y, R * 0.82, 0, 2 * Math.PI); lctx.fill(); lctx.stroke();
   }
-  // target: outer ring, four inner arcs, cross ticks and a small centre ring (dark halo keeps it visible on light ground)
-  lctx.shadowColor = '#000000a0'; lctx.shadowBlur = 4;
-  lctx.strokeStyle = tone; lctx.lineCap = 'round';
-  if (has) { lctx.save(); lctx.shadowBlur = 0; lctx.fillStyle = ok ? '#4caf5040' : '#f4433640'; lctx.beginPath(); lctx.arc(cx, cy, R, 0, 2 * Math.PI); lctx.fill(); lctx.restore(); }
-  lctx.strokeStyle = has ? (ok ? '#8bc34a' : '#ff5a4e') : tone;
+  // target: fixed in the middle of the screen (aim it at the jack); outer ring, four inner arcs, cross ticks, centre ring
+  lctx.shadowColor = '#00000090'; lctx.shadowBlur = 4;
+  lctx.strokeStyle = '#c6f36a'; lctx.lineCap = 'round';
   lctx.lineWidth = 4; lctx.beginPath(); lctx.arc(cx, cy, R, 0, 2 * Math.PI); lctx.stroke();
   lctx.lineWidth = 3;
   for (let q = 0; q < 4; q++) { const a0 = q * Math.PI / 2 + 0.22, a1 = (q + 1) * Math.PI / 2 - 0.22; lctx.beginPath(); lctx.arc(cx, cy, R * 0.83, a0, a1); lctx.stroke(); }
-  lctx.lineWidth = 3; lctx.beginPath();
+  lctx.beginPath();
   [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([ux, uy]) => { lctx.moveTo(cx + ux * R * 0.62, cy + uy * R * 0.62); lctx.lineTo(cx + ux * R * 1.18, cy + uy * R * 1.18); });
   lctx.stroke();
-  lctx.lineWidth = 2.5; lctx.beginPath(); lctx.arc(cx, cy, ringR, 0, 2 * Math.PI); lctx.stroke();
+  lctx.lineWidth = 2.5; lctx.beginPath(); lctx.arc(cx, cy, R * 0.14, 0, 2 * Math.PI); lctx.stroke();
   lctx.shadowBlur = 0;
+  // how long the phone has been held level: a bright arc that closes round the target
+  if (hold && auto) {
+    lctx.strokeStyle = '#76ff03'; lctx.lineWidth = 7;
+    lctx.beginPath(); lctx.arc(cx, cy, R + 9, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * prog); lctx.stroke();
+  }
   const t = $('lvlTxt');
-  if (!has) t.textContent = now - camStart > 1500 ? 'เครื่องนี้ไม่มีเซนเซอร์วัดระดับ (เช่น คอมพิวเตอร์) จึงไม่มีลูกบอกระดับ เล็งลูกเป้าให้อยู่กลางเป้าแล้วกดปุ่มถ่าย' : 'เล็งลูกเป้าให้อยู่กลางเป้า ถือโทรศัพท์ให้ขนานพื้น';
-  else if (ok) t.textContent = !auto ? 'ได้ระดับแล้ว กดปุ่มถ่ายได้เลย' : still ? 'ได้ระดับแล้ว กำลังถ่าย' : 'ได้ระดับแล้ว มือยังขยับอยู่ ถือนิ่ง ๆ';
-  else t.textContent = `เอียงอยู่ ${ang.toFixed(1)}° ยกด้านที่ลูกกลิ้งไปขึ้น จนลูกเข้าวงกลางเป้า`;
-  // the moment the phone is level and still, the frame on screen is taken at once
-  if (ok && still && warm && auto && $('zeroSheet').hidden) return snap();
+  if (!has) t.textContent = now - camStart > 1500 ? 'เครื่องนี้ไม่มีเซนเซอร์วัดระดับ (เช่น คอมพิวเตอร์) เล็งลูกเป้าให้อยู่กลางเป้าแล้วกดปุ่มถ่าย' : 'เล็งลูกเป้าให้อยู่กลางเป้า แล้วถือโทรศัพท์ให้ขนานพื้น';
+  else if (!ok) t.textContent = `เอียงอยู่ ${ang.toFixed(1)}° ยกด้านที่วงกลมเลื่อนไปขึ้น จนวงกลมเข้ากลางเป้าและเป็นสีเขียว`;
+  else if (!still) t.textContent = 'ได้ระดับแล้ว มือยังขยับอยู่ ถือนิ่ง ๆ';
+  else t.textContent = !auto ? 'ได้ระดับแล้ว กดปุ่มถ่ายได้เลย' : 'ได้ระดับแล้ว ถือนิ่งไว้สักครู่ กำลังจะถ่าย';
+  // level and still for the whole of HOLD: take the frame now, with the tilt averaged over the last 0.3 s
+  if (hold && prog >= 1 && auto && $('zeroSheet').hidden) {
+    const last = hold.s.filter(x => now - x[0] <= 300), k = last.length || 1;
+    return snap({ b: last.reduce((u, x) => u + x[1], 0) / k, g: last.reduce((u, x) => u + x[2], 0) / k });
+  }
   raf = requestAnimationFrame(loop);
 }
 $('zeroBtn').onclick = () => { $('zeroSheet').hidden = false; };
@@ -1722,11 +1739,11 @@ $('zeroSet').onclick = () => {
   if (tilt.b === null) { $('zeroSheet').querySelector('p').textContent = 'เครื่องนี้ไม่ส่งค่าเซนเซอร์วัดระดับ จึงปรับศูนย์ไม่ได้'; return; }
   if (Math.hypot(tilt.b, tilt.g) > 8) { $('zeroSheet').querySelector('p').textContent = `ตอนนี้เครื่องเอียง ${Math.hypot(tilt.b, tilt.g).toFixed(1)}° มากเกินไป วางเครื่องราบบนพื้นก่อน แล้วกดอีกครั้ง`; return; }
   zero = { b: tilt.b, g: tilt.g }; try { localStorage.setItem('pq_zero', JSON.stringify(zero)); } catch (e) {}
-  $('zeroSheet').hidden = true; levelSince = 0;
+  $('zeroSheet').hidden = true; levelSince = 0; hold = null;
 };
 $('zeroReset').onclick = () => { zero = { b: 0, g: 0 }; try { localStorage.removeItem('pq_zero'); } catch (e) {} $('zeroSheet').hidden = true; };
 $('goShoot').onclick = startShoot; $('goShoot2').onclick = startShoot;
-$('camClose').onclick = closeCam; $('snap').onclick = snap;
+$('camClose').onclick = closeCam; $('snap').onclick = () => snap();
 $('autoSnap').onclick = () => { auto = !auto; $('autoSnap').setAttribute('aria-pressed', auto); };
 $('shootFile').onchange = e => { loadFile(e.target.files[0]); e.target.value = ''; };
 $('pickFile').onchange = e => { loadFile(e.target.files[0]); e.target.value = ''; };

@@ -27,7 +27,7 @@ import java.util.HashMap;
 import java.util.List;
 
 /**
- * Petanque Vision — the web app's files are packed in assets/www and served to a WebView
+ * Petanque Lens — the web app's files are packed in assets/www and served to a WebView
  * from https://appassets.androidplatform.net/ so the page is a secure context
  * (camera, orientation sensor and storage work) and no internet connection is needed.
  */

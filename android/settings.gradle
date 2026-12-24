@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "PetanqueVision"
+rootProject.name = "PetanqueLens"
 include ':app'
