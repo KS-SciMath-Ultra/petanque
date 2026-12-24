@@ -1,6 +1,6 @@
 {
-  "name": "เปตองวัดระยะ",
-  "short_name": "เปตองวัดระยะ",
+  "name": "Petanque Vision",
+  "short_name": "Petanque Vision",
   "description": "วัดระยะลูกเปตองจากภาพถ่าย ตัดสินลูกที่เถียงกัน และนับแต้ม",
   "start_url": "./",
   "scope": "./",
