@@ -1,6 +1,6 @@
 {
-  "name": "PetanqueLens",
-  "short_name": "PetanqueLens",
+  "name": "Petanque Lens",
+  "short_name": "Petanque Lens",
   "description": "วัดระยะลูกเปตองจากภาพถ่าย ตัดสินลูกที่เถียงกัน และนับแต้ม",
   "start_url": "./",
   "scope": "./",
