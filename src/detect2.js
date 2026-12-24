@@ -77,6 +77,30 @@ const PQD = (() => {
     return c;
   }
 
+  // circle through the most points: circles through many spread-out triples of points are tried and the one with the
+  // smallest median distance to all points wins; its close points are then fitted by least squares. Unlike the plain fit,
+  // a run of wrong points along one side (the edge of a shadow, a stone touching the ball) cannot pull it.
+  function lmedsCircle(pts) {
+    const n = pts.length; if (n < 8) return circleFit(pts);
+    let best = null, bm = Infinity;
+    const through = (a, b, c) => { const d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y)); if (Math.abs(d) < 1e-9) return null; const A = a.x * a.x + a.y * a.y, B = b.x * b.x + b.y * b.y, C = c.x * c.x + c.y * c.y; const ux = (A * (b.y - c.y) + B * (c.y - a.y) + C * (a.y - b.y)) / d, uy = (A * (c.x - b.x) + B * (a.x - c.x) + C * (b.x - a.x)) / d; return { cx: ux, cy: uy, r: Math.hypot(a.x - ux, a.y - uy) }; };
+    for (let k = 0; k < 90; k++) {
+      const i = (k * 7) % n, j = (i + Math.floor(n / 3) + (k % 5)) % n, l = (i + Math.floor(2 * n / 3) + (k % 3)) % n;
+      const c = through(pts[i], pts[j], pts[l]); if (!c) continue;
+      const res = pts.map(p => Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r)).sort((a, b) => a - b), m = res[n >> 1];
+      if (m < bm) { bm = m; best = c; }
+    }
+    if (!best) return circleFit(pts);
+    let c = best, tol = Math.max(0.5, 2.5 * 1.4826 * bm), keep = null;
+    // then least squares on the close points, the close points found again around that circle, twice
+    for (let it = 0; it < 3; it++) {
+      keep = pts.filter(p => Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r) < tol);
+      const f = keep.length >= 6 ? circleFit(keep) : null; if (!f) break;
+      c = f; const res = pts.map(p => Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r)).sort((a, b) => a - b);
+      tol = Math.max(0.5, 2.5 * 1.4826 * res[res.length >> 1]);
+    }
+    return c.used ? c : Object.assign(c, { used: keep });
+  }
   // ---------- jack: a small, strongly coloured, round blob ----------
   function blobs(D, test, x0w, y0w, x1w, y1w) {
     const { w } = D, lab = new Map(), out = [], st = [];
@@ -92,7 +116,17 @@ const PQD = (() => {
         if (px < bx0) bx0 = px; if (px > bx1) bx1 = px; if (py < by0) by0 = py; if (py > by1) by1 = py;
         for (const [qx, qy] of [[px - 1, py], [px + 1, py], [px, py - 1], [px, py + 1]]) { const q = qy * w + qx; if (ok(qx, qy) && !lab.has(q) && test(q)) { lab.set(q, 1); st.push(q); } }
       }
-      out.push({ area, cx: sx / area + 0.5, cy: sy / area + 0.5, bw: bx1 - bx0 + 1, bh: by1 - by0 + 1, meanC: sc / area, warm: warm / area });
+      // holes inside the blob (a bright highlight on the ball has little colour) count as part of it
+      let holes = 0;
+      const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
+      if (area >= 8 && bw * bh < 40000) {
+        const seen = new Uint8Array(bw * bh), q = [];
+        for (let yy = by0; yy <= by1; yy++) for (let xx = bx0; xx <= bx1; xx++) if ((yy === by0 || yy === by1 || xx === bx0 || xx === bx1) && !lab.has(yy * w + xx)) { seen[(yy - by0) * bw + xx - bx0] = 1; q.push(xx, yy); }
+        while (q.length) { const yy = q.pop(), xx = q.pop(); for (const [ax, ay] of [[xx - 1, yy], [xx + 1, yy], [xx, yy - 1], [xx, yy + 1]]) { if (ax < bx0 || ax > bx1 || ay < by0 || ay > by1) continue; const k = (ay - by0) * bw + ax - bx0; if (!seen[k] && !lab.has(ay * w + ax)) { seen[k] = 1; q.push(ax, ay); } } }
+        let outside = 0; for (let k = 0; k < seen.length; k++) outside += seen[k];
+        holes = Math.max(0, bw * bh - outside - area);
+      }
+      out.push({ area: area + holes, cx: sx / area + 0.5, cy: sy / area + 0.5, bw, bh, meanC: sc / area, warm: warm / area });
     }
     return out;
   }
@@ -130,8 +164,8 @@ const PQD = (() => {
   function findJack(D, opt) {
     const aim = opt && opt.aim, diag = Math.hypot(D.w, D.h);
     let best = null, bs = 0;
-    for (const thr of [110, 80]) {
-      for (const b of blobs(D, i => D.C[i] > thr && D.V[i] > 100, 0, 0, D.w, D.h)) { const s = jackScore(b, D, D.w / 2, D.h / 2, (aim ? 0.2 : 0.5) * diag); if (s > bs) { bs = s; best = b; } }
+    for (const thr of [110, 80, 58]) {
+      for (const b of blobs(D, i => D.C[i] > thr && D.V[i] > 90, 0, 0, D.w, D.h)) { const s = jackScore(b, D, D.w / 2, D.h / 2, (aim ? 0.2 : 0.5) * diag); if (s > bs) { bs = s; best = b; } }
       if (best && bs > 0.04) break;
     }
     if (!best || bs < 0.04) return null;
@@ -246,7 +280,7 @@ const PQD = (() => {
         }
         if (g.length < 5 || bt <= 0 || bt >= g.length - 1) continue;
         // a shadow on the ground makes a second edge just outside the ball, never inside it: take the innermost strong peak
-        for (let q = 1; q < bt; q++) if (g[q] >= 0.7 * best && g[q] >= g[q - 1] && g[q] >= g[q + 1]) { bt = q; break; }
+        for (let q = 1; q < bt; q++) if (g[q] >= 0.5 * best && g[q] >= g[q - 1] && g[q] >= g[q + 1]) { bt = q; break; }
         best = g[bt];
         const srt = g.slice().sort((x, y) => x - y); if (best < 1.4 * srt[srt.length >> 1] || best < 1.5) continue;   // a clear edge
         const den = g[bt - 1] - 2 * g[bt] + g[bt + 1], off = den < 0 ? 0.5 * (g[bt - 1] - g[bt + 1]) / den : 0, t = R0 * (1 - band) + (bt + off) * 0.25;
@@ -255,7 +289,7 @@ const PQD = (() => {
       if (pts.length < 0.3 * N) return null;
       // fit: squeeze the points along u by cos θ about C, which turns the ellipse into a circle
       const sq = p => { const rx = p.x - C.x, ry = p.y - C.y, a = rx * F.u[0] + ry * F.u[1], t = rx * F.v[0] + ry * F.v[1]; return { x: C.x + a * F.k * F.u[0] + t * F.v[0], y: C.y + a * F.k * F.u[1] + t * F.v[1], o: p }; };
-      const Q = pts.map(sq), cf = circleFit(Q); if (!cf) return null;
+      const Q = pts.map(sq), cf = lmedsCircle(Q); if (!cf) return null;
       if (Math.hypot(cf.cx - c.cx, cf.cy - c.cy) > 0.2 * c.r || Math.abs(cf.r - c.r) > 0.15 * c.r) return null;
       // the centre found is in the squeezed picture: undo the squeeze for it
       const rx = cf.cx - C.x, ry = cf.cy - C.y, a = rx * F.u[0] + ry * F.u[1], t = rx * F.v[0] + ry * F.v[1];
@@ -278,59 +312,205 @@ const PQD = (() => {
   function check(D, c, loose) {
     if (!c) return null;
     const ins = inside(D, c); c.metal = ins;
-    const ok = c.support >= (loose ? 0.6 : 0.72) && c.onFrac >= (loose ? 0.35 : 0.4) && c.resid <= (loose ? 0.055 : 0.045) && c.contrast >= (loose ? 0.28 : 0.38) && ins.C <= (loose ? 60 : 55) && ins.green <= (loose ? 0.2 : 0.12) && ins.spread >= 45
+    const ok = c.support >= (loose ? 0.6 : 0.72) && c.onFrac >= (loose ? 0.35 : 0.4) && c.resid <= (loose ? 0.055 : 0.045) && c.contrast >= (loose ? 0.28 : 0.38) && ins.C <= (loose ? 50 : 45) && ins.green <= (loose ? 0.2 : 0.12) && ins.spread >= 45
       && ins.Lin - ins.Lout >= (loose ? 10 : 15) && ins.Lmax >= D.L95 + (loose ? 0 : 5);   // shiny metal: brighter than the ground around it
     if (!ok) return null;
     c.quality = c.support * Math.min(1, c.contrast / 0.8) * Math.max(0, 1 - 10 * c.resid);
     return c;
   }
   const overlapsJack = (c, jack) => jack && Math.hypot(c.cx - jack.cx, c.cy - jack.cy) < c.r * 0.85 + jack.r * 0.3;
-  function findBoules(D, R, jack) {
-    texture(D, R);
-    const g = Math.max(2, Math.round(R / 5)), radii = [0.8, 0.92, 1.05, 1.2, 1.36].map(s => s * R), cells = [];
-    for (let y = Math.round(0.7 * R); y < D.h - 0.7 * R; y += g) for (let x = Math.round(0.7 * R); x < D.w - 0.7 * R; x += g) {
-      let bs = -1e9, br = R; for (const r of radii) { const s = discScore(D, x, y, r); if (s > bs) { bs = s; br = r; } }
-      if (bs > 1) cells.push({ x, y, s: bs, r: br });
+  // Outline from the coarse texture: along 48 directions, where the coarse energy (not its log) crosses half-way between
+  // its level inside the ball and its level on the ground; the middle of a blurred step lies on the edge.
+  function coarseOutline(D, cx, cy, r) {
+    const em = (x, y) => { const X = x / 2, Y = y / 2; if (!(X >= 0 && Y >= 0 && X < D.mw - 1 && Y < D.mh - 1)) return NaN; const x0 = X | 0, y0 = Y | 0, fx = X - x0, fy = Y - y0, i = y0 * D.mw + x0, E = D.Em; return E[i] * (1 - fx) * (1 - fy) + E[i + 1] * fx * (1 - fy) + E[i + D.mw] * (1 - fx) * fy + E[i + D.mw + 1] * fx * fy; };
+    let c = { cx, cy, r }, pts = [];
+    for (let it = 0; it < 3; it++) {
+      pts = [];
+      const inn = []; for (const [u, v] of DISC6) { const e = em(c.cx + u * c.r * 0.8, c.cy + v * c.r * 0.8); if (!isNaN(e)) inn.push(e); }
+      if (inn.length < 30) return null; inn.sort((a, b) => a - b); const Ein = inn[inn.length >> 1];
+      for (let k = 0; k < 48; k++) {
+        const a = 2 * Math.PI * k / 48, ux = Math.cos(a), uy = Math.sin(a), out = [];
+        for (let t = 1.35 * c.r; t <= 1.85 * c.r; t += 1) { const e = em(c.cx + ux * t, c.cy + uy * t); if (!isNaN(e)) out.push(e); }
+        if (out.length < 4) continue; out.sort((p, q) => p - q); const Eout = out[out.length >> 1]; if (Eout < 2.5 * Ein) continue;
+        const lev = (Ein + Eout) / 2; let prev = em(c.cx + ux * 0.5 * c.r, c.cy + uy * 0.5 * c.r), hit = NaN;
+        for (let t = 0.5 * c.r + 0.5; t <= 1.6 * c.r; t += 0.5) { const e = em(c.cx + ux * t, c.cy + uy * t); if (isNaN(e)) break; if (prev < lev && e >= lev) { hit = t - 0.5 + 0.5 * (lev - prev) / Math.max(1e-9, e - prev); break; } prev = e; }
+        if (!isNaN(hit)) pts.push({ x: c.cx + ux * hit, y: c.cy + uy * hit });
+      }
+      if (pts.length < 26) return null;
+      const f = circleFit(pts); if (!f || Math.hypot(f.cx - cx, f.cy - cy) > 0.6 * r || f.r < 0.5 * r || f.r > 1.6 * r) return null;
+      c = f;
     }
-    cells.sort((a, b) => b.s - a.s);
+    const res = c.used.map(p => Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r)).sort((a, b) => a - b);
+    return { cx: c.cx, cy: c.cy, r: c.r, frac: c.used.length / 48, resid: res[res.length >> 1] / c.r };
+  }
+  // The edge of a ball is a circle of brightness changes; stones' edges do not line up on one circle. Every strong edge
+  // near the candidate votes, along its gradient (both ways), for centres at each possible radius; the best centre and
+  // radius (votes divided by the circumference) is the ball's outline.
+  function localHough(D, cx0, cy0, r0, R) {
+    const span = Math.max(3, Math.round(0.45 * r0)), rMin = 0.55 * R, rMax = 1.9 * R, dr = Math.max(0.7, R / 30), nb = Math.ceil((rMax - rMin) / dr) + 1, S = 2 * span + 1;
+    const acc = new Float32Array(S * S * nb), x0 = Math.round(cx0) - span, y0 = Math.round(cy0) - span;
+    const reach = Math.min(rMax, 1.6 * r0) + span, xs0 = Math.max(1, Math.floor(cx0 - reach)), xs1 = Math.min(D.w - 2, Math.ceil(cx0 + reach)), ys0 = Math.max(1, Math.floor(cy0 - reach)), ys1 = Math.min(D.h - 2, Math.ceil(cy0 + reach));
+    const mags = []; for (let y = ys0; y <= ys1; y += 2) for (let x = xs0; x <= xs1; x += 2) { const i = y * D.w + x; mags.push(Math.hypot(D.gx[i], D.gy[i])); }
+    mags.sort((a, b) => a - b); const thr = mags[Math.floor(mags.length * 0.8)] || 1, cap = 3 * thr;
+    for (let y = ys0; y <= ys1; y++) for (let x = xs0; x <= xs1; x++) {
+      const i = y * D.w + x, gx = D.gx[i], gy = D.gy[i], m = Math.hypot(gx, gy); if (m < thr) continue;
+      const ux = gx / m, uy = gy / m, wt = Math.min(m, cap);
+      for (let b = 0; b < nb; b++) { const r = rMin + b * dr; for (const sg of [1, -1]) { const X = Math.round(x - sg * ux * r) - x0, Y = Math.round(y - sg * uy * r) - y0; if (X >= 0 && Y >= 0 && X < S && Y < S) acc[(Y * S + X) * nb + b] += wt / r; } }
+    }
+    let best = 0, bx = 0, by = 0, bb = 0;
+    for (let Y = 1; Y < S - 1; Y++) for (let X = 1; X < S - 1; X++) for (let b = 0; b < nb; b++) {
+      let v = 0; for (let yy = -1; yy <= 1; yy++) for (let xx = -1; xx <= 1; xx++) v += acc[((Y + yy) * S + X + xx) * nb + b];
+      if (v > best) { best = v; bx = X; by = Y; bb = b; }
+    }
+    return best > 0 ? { cx: x0 + bx, cy: y0 + by, r: rMin + bb * dr } : null;
+  }
+  // A circle (from the fine-texture outline when it found one, otherwise the candidate itself) passes when:
+  // its inside looks like shiny metal (grey, not green, with a bright reflection brighter than most of the picture) and
+  // the ground around it is coarser than its inside in nearly every direction (fine or coarse texture).
+  // the candidate's size is only rough: try the outline from its size, from the expected size of a boule and from
+  // sizes a little smaller and larger, and keep the best that passes
+  function verify(D, p, R, loose) {
+    const ok = [];
+    for (const r of [p.r, R, 0.8 * p.r, 1.3 * p.r, 1.3 * R]) { const c = verify1(D, { x: p.x, y: p.y, r }, R, loose); if (c) ok.push(c); if (c && c.via === 'fine' && c.quality > 0.6) break; }
+    if (!ok.length) return null;
+    // a ball sits in a smooth hollow or casts a shadow, so a bigger circle around it can pass too: of the circles that
+    // pass nearly as well as the best, take the smallest
+    const qb = Math.max(...ok.map(c => c.quality));
+    return ok.filter(c => c.quality >= 0.6 * qb).sort((a, b) => a.r - b.r)[0];
+  }
+  function verify1(D, p, R, loose) {
+    let o = outline(D, p.x, p.y, p.r, R, false);
+    if (!o || Math.hypot(o.cx - p.x, o.cy - p.y) > 0.5 * p.r || Math.abs(o.r - p.r) > 0.45 * p.r) return null;
+    const fine = check(D, { ...o }, loose);
+    if (fine) return { ...fine, via: 'fine' };
+    // a dusty or scratched ball has fine detail of its own: then the coarse texture must confirm it
+    const m = coarse(D, o.cx, o.cy, o.r); if (!m) return null;
+    const ins = inside(D, o); o.metal = ins;
+    // one score from all the evidence (each part near 1 for a clear ball), so that no single borderline number decides
+    const shine = Math.max(0, Math.min(1, (ins.Lmax - D.L95 + 20) / 30));
+    const score = Math.min(1, m.d / 0.6) * m.sup * o.support * Math.max(0, 1 - 10 * o.resid) * shine * Math.max(0, 1 - 3 * m.leak);
+    const ok = score >= (loose ? 0.22 : 0.25) && o.support >= 0.5 && o.onFrac >= 0.15 && o.resid <= 0.06
+      && ins.C <= (loose ? 40 : 35) && ins.green <= (loose ? 0.15 : 0.12) && ins.spread >= 60;
+    if (!ok) return null;
+    o.quality = score; o.coarse = m; o.via = 'coarse';
+    return o;
+  }
+
+  function findBoules(D, R, jack) {
+    texture(D, R); midTexture(D, R);
+    const g = Math.max(2, Math.round(R / 5)), radii = [0.6, 0.72, 0.86, 1, 1.16, 1.34, 1.55, 1.8].map(s => s * R), cells = [];
+    for (let y = Math.round(0.6 * R); y < D.h - 0.6 * R; y += g) for (let x = Math.round(0.6 * R); x < D.w - 0.6 * R; x += g) {
+      let bs = -1e9, br = R;
+      for (const r of radii) { const s = Math.max(discScore(D, x, y, r), 3 * coarseFast(D, x, y, r)); if (s > bs) { bs = s; br = r; } }
+      if (bs > 0.8) cells.push({ x, y, s: bs, r: br });
+    }
+    // keep only cells that score best within 0.4 R around them, then try them from the best down
+    const byPos = new Map(); for (const c of cells) byPos.set(c.x + ',' + c.y, c);
+    const peaks = cells.filter(c => { for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { if (!dx && !dy) continue; const q = byPos.get((c.x + dx * g) + ',' + (c.y + dy * g)); if (q && Math.hypot(dx, dy) * g < 0.4 * R && (q.s > c.s || (q.s === c.s && (dx < 0 || (dx === 0 && dy < 0))))) return false; } return true; });
+    peaks.sort((a, b) => b.s - a.s);
     const tried = [], found = [];
-    for (const p of cells) {
-      if (tried.length >= 70) break;
-      if (tried.some(t => Math.hypot(t.x - p.x, t.y - p.y) < 0.35 * R) || found.some(f => Math.hypot(f.cx - p.x, f.cy - p.y) < f.r)) continue;
+    for (const p of peaks) {
+      if (tried.length >= 120) break;
+      if (found.some(f => Math.hypot(f.cx - p.x, f.cy - p.y) < f.r)) continue;
       tried.push(p);
-      const c = check(D, outline(D, p.x, p.y, p.r, R), false);
-      if (!c || overlapsJack(c, jack) || c.r < 0.7 * R || c.r > 1.45 * R) continue;
+      let c = verify(D, p, R, false); if (c) c = shrink(D, c, R, false);
+      if (!c || overlapsJack(c, jack) || c.r < 0.55 * R || c.r > 1.9 * R) continue;
       if (found.some(f => Math.hypot(f.cx - c.cx, f.cy - c.cy) < 0.8 * (f.r + c.r))) continue;
       found.push(c);
       if (found.length >= 13) break;
     }
     return found;
   }
-  // the boule the user tapped: a smooth, round, grey ball of about the expected size that contains the tap
+  // a circle that passed may be the hollow or shadow around a ball: if a clearly smaller circle at the same place passes
+  // too, that one is the ball
+  function shrink(D, c, R, loose) {
+    let best = c;
+    for (const r of [0.72 * c.r, 0.85 * c.r, R]) {
+      if (r > 0.9 * c.r) continue;
+      const q = verify1(D, { x: c.cx, y: c.cy, r }, R, loose);
+      if (q && q.r < 0.9 * best.r && Math.hypot(q.cx - c.cx, q.cy - c.cy) < 0.35 * c.r && q.quality >= 0.5 * c.quality) best = q;
+    }
+    return best;
+  }
+  // the boule the user tapped: a round, shiny, grey ball of a size a boule can have here, that contains the tap
   function bouleAt(D, x, y, R, jack) {
-    texture(D, R);
+    texture(D, R); midTexture(D, R);
     const g = Math.max(1, Math.round(R / 8)), cand = [];
-    for (let dy = -0.6 * R; dy <= 0.6 * R; dy += g) for (let dx = -0.6 * R; dx <= 0.6 * R; dx += g) {
-      if (dx * dx + dy * dy > 0.36 * R * R) continue;
-      for (const s of [0.75, 0.88, 1, 1.14, 1.3]) { const sc = discScore(D, x + dx, y + dy, s * R); if (sc > 0.5) cand.push({ x: x + dx, y: y + dy, r: s * R, s: sc }); }
+    for (let dy = -0.7 * R; dy <= 0.7 * R; dy += g) for (let dx = -0.7 * R; dx <= 0.7 * R; dx += g) {
+      if (dx * dx + dy * dy > 0.49 * R * R) continue;
+      for (const k of [0.6, 0.72, 0.86, 1, 1.16, 1.34, 1.55, 1.8]) {
+        const r = k * R; if (dx * dx + dy * dy > 0.64 * r * r) continue;
+        const sc = Math.max(discScore(D, x + dx, y + dy, r), 3 * coarseFast(D, x + dx, y + dy, r));
+        if (sc > 0.4) cand.push({ x: x + dx, y: y + dy, r, s: sc });
+      }
     }
     cand.sort((a, b) => b.s - a.s);
     let best = null; const tried = [];
     for (const p of cand) {
-      if (tried.length >= 6) break;
-      if (tried.some(t => Math.hypot(t.x - p.x, t.y - p.y) < 0.25 * R)) continue;
+      if (tried.length >= 10) break;
+      if (tried.some(t => Math.hypot(t.x - p.x, t.y - p.y) < 0.2 * R && Math.abs(t.r - p.r) < 0.15 * R)) continue;
       tried.push(p);
-      const c = check(D, outline(D, p.x, p.y, p.r, R), true);
-      if (!c || Math.hypot(c.cx - x, c.cy - y) > c.r || c.r < 0.7 * R || c.r > 1.45 * R || overlapsJack(c, jack)) continue;
+      let c = verify(D, p, R, true); if (c) c = shrink(D, c, R, true);
+      if (!c || Math.hypot(c.cx - x, c.cy - y) > c.r || c.r < 0.62 * R || c.r > 1.7 * R || overlapsJack(c, jack)) continue;
       if (!best || c.quality > best.quality) best = c;
     }
     return best;
+  }
+  // Coarse texture, at about a tenth of a boule: gravel stones, grass tufts and clods give it; a ball (even a dusty or
+  // scratched one) is smooth at this scale. It is computed on a half-size copy, which is enough for its width.
+  function midTexture(D, R) {
+    const key = Math.round(R * 2);
+    if (D.Tm && D.mKey === key) return D;
+    const w2 = D.w >> 1, h2 = D.h >> 1, L2 = new Float32Array(w2 * h2), L = D.L;
+    for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) { const i = 2 * y * D.w + 2 * x; L2[y * w2 + x] = (L[i] + L[i + 1] + L[i + D.w] + L[i + D.w + 1]) / 4; }
+    const s1 = Math.max(0.8, R / 20), s2 = Math.max(1.5, R / 10), Ls = gauss(L2, w2, h2, s1), E = new Float32Array(w2 * h2);
+    for (let i = 0; i < E.length; i++) { const d = L2[i] - Ls[i]; E[i] = d * d; }
+    const E2 = gauss(E, w2, h2, s2), Tm = new Float32Array(w2 * h2);
+    for (let i = 0; i < Tm.length; i++) Tm[i] = Math.log(Math.sqrt(E2[i]) + 0.5);
+    const I = new Float64Array((w2 + 1) * (h2 + 1));
+    for (let y = 0; y < h2; y++) { let row = 0; for (let x = 0; x < w2; x++) { row += Tm[y * w2 + x]; I[(y + 1) * (w2 + 1) + x + 1] = I[y * (w2 + 1) + x + 1] + row; } }
+    return Object.assign(D, { Tm, Em: E2, TmI: I, mw: w2, mh: h2, mKey: key });
+  }
+  const tm = (D, x, y) => { const X = Math.round(x / 2), Y = Math.round(y / 2); return X < 0 || Y < 0 || X >= D.mw || Y >= D.mh ? NaN : D.Tm[Y * D.mw + X]; };
+  // mean coarse texture in a square (centre x, y and half-side a, in the picture's pixels), from the integral image
+  function boxMean(D, x, y, a) {
+    const W = D.mw + 1, x0 = Math.max(0, Math.round((x - a) / 2)), x1 = Math.min(D.mw, Math.round((x + a) / 2)), y0 = Math.max(0, Math.round((y - a) / 2)), y1 = Math.min(D.mh, Math.round((y + a) / 2));
+    const n = (x1 - x0) * (y1 - y0); if (n <= 0) return { s: 0, n: 0 };
+    return { s: D.TmI[y1 * W + x1] - D.TmI[y0 * W + x1] - D.TmI[y1 * W + x0] + D.TmI[y0 * W + x0], n };
+  }
+  // fast candidate score: the square ring from 1.25 r to 1.7 r is coarser than the square inside 0.55 r
+  function coarseFast(D, x, y, r) {
+    const a = boxMean(D, x, y, 0.55 * r), b = boxMean(D, x, y, 1.7 * r), c = boxMean(D, x, y, 1.25 * r);
+    if (a.n < 4 || b.n - c.n < 8 || b.n < 0.8 * (1.7 * r) * (1.7 * r)) return -1e9;
+    return (b.s - c.s) / (b.n - c.n) - a.s / a.n;
+  }
+  const DISC6 = DISC.map(([u, v]) => [u / 0.78 * 0.6, v / 0.78 * 0.6]);
+  // how much coarser the ground around a circle is than its inside: the median difference (log scale), and in how many of
+  // 16 directions the ground (1.3 to 1.7 r out) is clearly coarser than the inside (out to 0.6 r)
+  function coarse(D, cx, cy, r) {
+    const ins = []; for (const [u, v] of DISC6) { const t = tm(D, cx + u * r, cy + v * r); if (!isNaN(t)) ins.push(t); }
+    if (ins.length < 40) return null;
+    ins.sort((a, b) => a - b); const mi = ins[ins.length >> 1];
+    const all = []; let sup = 0, ns = 0;
+    for (let k = 0; k < 16; k++) {
+      const sec = [];
+      for (let j = 0; j < 6; j++) { const a = 2 * Math.PI * (k + j / 6) / 16; for (const q of [1.3, 1.5, 1.7]) { const t = tm(D, cx + Math.cos(a) * q * r, cy + Math.sin(a) * q * r); if (!isNaN(t)) { sec.push(t); all.push(t); } } }
+      if (sec.length < 6) continue; ns++;
+      sec.sort((a, b) => a - b); if (sec[sec.length >> 1] - mi > 0.2) sup++;
+    }
+    if (ns < 10 || !all.length) return null;
+    all.sort((a, b) => a - b);
+    // leak: how much of the inside, out to 0.85 r, is as coarse as the ground (ground inside the circle: the circle is
+    // bigger than the ball or not centred on it)
+    const mo = all[all.length >> 1]; let lk = 0, nl = 0;
+    for (const [u, v] of DISC) { const t = tm(D, cx + u / 0.78 * 0.85 * r, cy + v / 0.78 * 0.85 * r); if (isNaN(t)) continue; nl++; if (t > mo - 0.2) lk++; }
+    return { d: mo - mi, sup: sup / ns, leak: nl ? lk / nl : 1 };
   }
   // the ground is textured (grass, soil, gravel) when its fine detail is well above that of smooth metal
   function textured(D) {
     const t = []; for (let i = 0; i < D.T.length; i += 13) t.push(D.T[i]); t.sort((a, b) => a - b);
     return t[t.length >> 1];
   }
-  return { prep, texture, edgeRefine, findJack, jackAt, findBoules, bouleAt, outline, check, textured, colourOutline, circleFit, discScore };
+  return { prep, texture, midTexture, coarse, coarseOutline, verify, localHough, inside, edgeRefine, findJack, jackAt, findBoules, bouleAt, outline, check, textured, colourOutline, circleFit, discScore };
 })();
 if (typeof module !== 'undefined') module.exports = PQD;

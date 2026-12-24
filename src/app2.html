@@ -252,7 +252,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
     </div>
     <div class="cap"></div>
     <div class="group plain"><button class="row" id="clearHist"><span class="t" style="color:var(--tb)">ล้างประวัติทั้งหมด</span></button></div>
-    <p class="foot">Petanque Lens เวอร์ชัน 1.9</p>
+    <p class="foot">Petanque Lens เวอร์ชัน 2.0</p>
   </section>
 </div>
 
@@ -424,7 +424,15 @@ function jackAtAny(x, y) {
   return st.rough ? null : PQ.jackAt(st.P, x, y);
 }
 // outline again on the full-size photo, cut out around the ball and scaled so that its radius is at most 90 px
+// the reduced picture's outline is often a little small: when the first pass moved the edge clearly, run a second pass
+// from where the first one ended
 function refineTex(c, isJack) {
+  const a = refineTex1(c, isJack);
+  if (!a || isJack || !a.full || Math.abs(a.r - c.r) < 0.04 * c.r) return a;
+  const b = refineTex1({ ...a }, false);
+  return b && b.full ? b : a;
+}
+function refineTex1(c, isJack) {
   if (!c) return c;
   try {
     // the crop is scaled so that the ball is always about 70 px in radius, whatever the camera height: the outline is
@@ -437,11 +445,20 @@ function refineTex(c, isJack) {
     let f;
     if (isJack) { f = PQD.colourOutline(D, half, half, rf * q); if (f && (Math.hypot(f.cx - half, f.cy - half) > 0.4 * rf * q || Math.abs(f.r - rf * q) > 0.3 * rf * q)) f = null; }
     else {
-      PQD.texture(D, rf * q); f = PQD.check(D, PQD.outline(D, half, half, rf * q, rf * q, true), true);
-      if (f && (Math.hypot(f.cx - half, f.cy - half) > 0.3 * rf * q || Math.abs(f.r - rf * q) > 0.35 * rf * q)) f = null;   // the search size can be well off for small balls
-      // then the exact edge: the strongest change of brightness right next to that outline
-      const e = PQD.edgeRefine(D, f || { cx: half, cy: half, r: rf * q }, (SW / 2 - sx) * q, (SH / 2 - sy) * q, (st.frImg || opt().fr) * Math.max(SW, SH) * q);
-      if (e) f = { ...(f || {}), ...e };
+      PQD.texture(D, rf * q);
+      let o = PQD.outline(D, half, half, rf * q, rf * q, true);
+      if (o && (Math.hypot(o.cx - half, o.cy - half) > 0.3 * rf * q || Math.abs(o.r - rf * q) > 0.35 * rf * q)) o = null;   // the search size can be well off for small balls
+      f = o && PQD.check(D, { ...o }, true);
+      // then the exact edge: the strongest change of brightness right next to that outline (the outline found here, or the
+      // one from the reduced picture, which tends to be a little small, so also from 15 % larger)
+      const pp = [(SW / 2 - sx) * q, (SH / 2 - sy) * q], fq = (st.frImg || opt().fr) * Math.max(SW, SH) * q;
+      let e = null;
+      const es = [o, { cx: half, cy: half, r: rf * q }, { cx: half, cy: half, r: 1.15 * rf * q }].filter(Boolean).map(st0 => PQD.edgeRefine(D, st0, pp[0], pp[1], fq)).filter(Boolean);
+      // of the edges found from the different starts, the ball is the innermost one that is found nearly as all round as the
+      // best (a shadow or a smooth hollow around the ball gives an edge outside it, never inside)
+      if (es.length) { const fb = Math.max(...es.map(x => x.edgeFrac)); e = es.filter(x => x.edgeFrac >= 0.8 * fb).sort((a, b) => a.r - b.r)[0]; }
+      if (e) f = { ...(f || o || {}), ...e };
+      else if (!f && o && o.support >= 0.5 && o.resid <= 0.06) f = o;   // no clear brightness edge: the outline from the texture on the full-size photo
     }
     if (!f || !f.pts || f.pts.length < 12) return c;
     const W = v => v / q / k;
@@ -499,7 +516,7 @@ function dropNonBoules() {
     const m = measure(); if (!m || m.tiltSrc === 'direct' || !m.balls.length) break;
     const bad = new Set();
     m.balls.forEach((b, i) => {
-      const sb = st.balls[i]; if (sb.manual || sb.tapped) return;
+      const sb = st.balls[i]; if (sb.manual || sb.tapped || (sb.metal && m.tiltSrc !== 'sensor')) return;   // without the sensor the sizes are less sure: keep balls the field detector checked
       const out = D => !(D >= D_MIN && D <= D_MAX);
       if ((out(2 * b.r) && out(b.dJack)) || b.round > ROUND_MAX) bad.add(i);
     });
@@ -531,13 +548,29 @@ function measure() {
   if (!st.jack) return null;
   const o = opt(), f = (st.frImg || o.fr) * Math.max(st.w, st.h);
   const fSigma = st.demo ? 0 : st.frImg ? 0.03 : st.tilt ? 0.05 : 0.35;   // how well f is known: EXIF, own camera, or a guess
-  const m = PQ.measure({ jack: st.jack, balls: st.balls, f, u0: st.w / 2, v0: st.h / 2, Dj: o.Dj, Db: o.Db, tilt: st.tilt, autoTilt: o.autoTilt, fSigma, w: st.w, h: st.h, pitchOnly: !st.tilt, ground: st.ground });   // uploaded photo: tilted up or down only
+  const base = { jack: st.jack, balls: st.balls, f, u0: st.w / 2, v0: st.h / 2, Dj: o.Dj, Db: o.Db, tilt: st.tilt, autoTilt: o.autoTilt, fSigma, w: st.w, h: st.h, pitchOnly: !st.tilt };
+  let m = PQ.measure({ ...base, ground: st.ground });
+  // a photo from the gallery (no tilt from the sensor) where the boules alone do not give the ground: find the ground from
+  // the jack and the boules together (the jack's outline is now measured on the full-size photo, so its size can be used)
+  if (m && (m.tiltSrc === 'direct' || m.tiltSrc === 'size') && !st.ground && !st.tilt && !st.demo && o.autoTilt !== false && st.balls.length >= 2) {
+    const sightOf = c => { const k = c.pts && c.pts.length >= 8 ? PQ.fitCone(c.pts, f, st.w / 2, st.h / 2) : null; if (k) return k; const q = [(c.cx - st.w / 2) / f, (c.cy - st.h / 2) / f, 1], n = Math.hypot(q[0], q[1], 1), t = Math.atan(c.r / f); return { a: q.map(v => v / n), sinA: Math.sin(t) }; };
+    const pts = [{ c: st.jack, D: o.Dj, team: 'J' }, ...st.balls.map(c => ({ c, D: o.Db }))].map(p => { const sg = sightOf(p.c), L = p.D / 2 / sg.sinA; return { ...p, P: sg.a.map(v => v * L), q: sg.a.map(v => v / sg.a[2]) }; });
+    // the jack and every boule give the ground together; one whose height disagrees clearly with the rest is left out
+    const fit = list => PQ.groundFromSizes(Object.assign(list.slice(), { pitchOnly: true, minSpread: 0.00002 }));
+    let g = fit(pts);
+    if (g && pts.length >= 4) {
+      const res = pts.map(p => Math.abs(p.P[0] * g.n[0] + p.P[1] * g.n[1] + p.P[2] * g.n[2] + p.D / 2 - g.H)), worst = res.indexOf(Math.max(...res));
+      const others = res.filter((_, i) => i !== worst), rmsO = Math.sqrt(others.reduce((a, v) => a + v * v, 0) / others.length);
+      if (res[worst] > Math.max(3 * rmsO, 0.004 * g.H)) { const g2 = fit(pts.filter((_, i) => i !== worst)); if (g2) g = g2; }
+    }
+    if (g) { const m2 = PQ.measure({ ...base, ground: { n: g.n, H: g.H, src: 'size' } }); if (m2) { m = m2; m.tiltSrc = 'size'; m.withJack = true; } }
+  }   // uploaded photo: tilted up or down only
   // after a hand adjustment the other balls keep the ± they had: only the adjusted ball is measured again
   if (st.ground) { m.balls.forEach((b, i) => { const fx = st.balls[i] && st.balls[i].fix; if (fx) b.unc = fx.unc; }); m.uncMax = Math.max(0, ...m.balls.filter(b => !b.outlier).map(b => b.unc)); }
   // A ball the detector checked (round, smooth, shiny, the right size in the picture) or that the user tapped is a boule:
   // it is never shown as "?". When its size does not agree with the others it is left out of the camera height (as above)
   // and measured from its centre with the set diameter of a boule.
-  m.balls.forEach((b, i) => { const sb = st.balls[i]; if (b.outlier && sb && (sb.metal || sb.tapped || sb.manual)) { b.outlier = false; sb.outlier = false; b.r = o.Db / 2; b.edge = b.edgeRaw = b.centre - b.r - m.J.r; b.sizeOff = true; } });
+  m.balls.forEach((b, i) => { const sb = st.balls[i]; if (b.outlier && sb && (sb.metal || sb.tapped || sb.manual) && 2 * b.r >= 5 && 2 * b.r <= 10.5) { b.outlier = false; sb.outlier = false; b.r = o.Db / 2; b.edge = b.edgeRaw = b.centre - b.r - m.J.r; b.sizeOff = true; } });
   m.toCentre = o.toCentre;
   if (o.toCentre) m.balls.forEach(b => { b.edge += m.J.r; b.edgeRaw += m.J.r; });
   m.f = f; m.sorted = m.balls.filter(b => !b.outlier).sort((a, b) => a.edge - b.edge); m.sorted.forEach((b, k) => b.rank = k + 1);
@@ -1011,7 +1044,7 @@ $('demoSand').onclick = () => demo('sand'); $('demoRed').onclick = () => demo('r
 
 new ResizeObserver(() => draw()).observe(document.querySelector('.stage'));
 try { if (!embedded && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
-window.__pq = { st, demo, show, get ed() { return ed; }, edOutline, edCentre };
+window.__pq = { st, demo, show, get ed() { return ed; }, edOutline, edCentre, refineTex };
 show('home');
 }
 </script>
