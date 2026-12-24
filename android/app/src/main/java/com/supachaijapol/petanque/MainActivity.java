@@ -13,6 +13,7 @@ import android.view.View;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -27,14 +28,16 @@ import java.util.HashMap;
 import java.util.List;
 
 /**
- * Petanque Lens — the web app's files are packed in assets/www and served to a WebView
- * from https://appassets.androidplatform.net/ so the page is a secure context
- * (camera, orientation sensor and storage work) and no internet connection is needed.
+ * Petanque Lens — opens the live web app on GitHub Pages, so every update made there reaches the phone by itself
+ * (the web app's service worker keeps a copy for use without internet). If the site cannot be reached and no copy
+ * is kept yet, the copy packed in assets/www is served from https://appassets.androidplatform.net/ instead.
  */
 public class MainActivity extends Activity {
 
     static final String HOST = "appassets.androidplatform.net";
     static final String START_URL = "https://" + HOST + "/index.html";
+    static final String LIVE_HOST = "supachaijapolswu-pixel.github.io";
+    static final String LIVE_URL = "https://" + LIVE_HOST + "/petanque/";
     private static final int REQ_FILE = 1;
     private static final int REQ_CAMERA = 2;
 
@@ -68,7 +71,7 @@ public class MainActivity extends Activity {
         if (savedInstanceState != null) {
             web.restoreState(savedInstanceState);
         } else {
-            web.loadUrl(START_URL);
+            web.loadUrl(LIVE_URL);
         }
     }
 
@@ -153,9 +156,18 @@ public class MainActivity extends Activity {
         }
 
         @Override
+        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            // no internet and no kept copy of the live site: use the copy packed in the app
+            if (request.isForMainFrame() && LIVE_HOST.equals(request.getUrl().getHost())) {
+                view.loadUrl(START_URL);
+            }
+        }
+
+        @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri url = request.getUrl();
-            if (HOST.equals(url.getHost())) {
+            if (HOST.equals(url.getHost())
+                    || (LIVE_HOST.equals(url.getHost()) && url.getPath() != null && url.getPath().startsWith("/petanque"))) {
                 return false;
             }
             try {
@@ -175,7 +187,8 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    if (!HOST.equals(request.getOrigin().getHost())) {
+                    String origin = request.getOrigin().getHost();
+                    if (!HOST.equals(origin) && !LIVE_HOST.equals(origin)) {
                         request.deny();
                         return;
                     }
