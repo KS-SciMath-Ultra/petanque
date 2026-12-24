@@ -149,7 +149,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
       <div class="edBox">
         <h3 id="edTitle">ปรับขอบลูก</h3>
         <canvas id="edCv" width="300" height="300"></canvas>
-        <p class="edHint">ลากในวงเพื่อเลื่อน · ลากจุดขาวที่ขอบวงเพื่อขยายหรือหด · ให้เส้นเขียวทับขอบนอกของลูกพอดี</p>
+        <p class="edHint">ลากในเส้นเพื่อเลื่อน · ลากจุดขาวเพื่อขยายหรือหด · เส้นเขียวเป็นรูปทรงจริงของลูกในภาพ (ลูกที่อยู่ห่างกลางภาพจะเป็นวงรี) ให้ทับขอบนอกของลูกพอดี</p>
         <input type="range" id="edR" min="0" max="1000" value="500" aria-label="ขนาดวง">
         <div class="edRow"><button id="edDel" class="del">ลบออก</button><button id="edCancel">ยกเลิก</button><button id="edOk" class="pri">ตกลง</button></div>
       </div>
@@ -896,7 +896,20 @@ const PQ = (() => {
     const s = { x: w };
     const m = Math.hypot(s.x[0], s.x[1], s.x[2]), cosA = 1 / m;
     if (!(cosA < 1)) return null;
-    return { a: s.x.map(v => v / m), cosA, sinA: Math.sqrt(1 - cosA * cosA) };
+    const sinA = Math.sqrt(1 - cosA * cosA);
+    // how far the outline points stray from the cone, as a fraction of the ball's angular radius (small for a real ball)
+    const dev = rays.map(r => Math.abs(r[0] * w[0] + r[1] * w[1] + r[2] * w[2] - 1)).sort((a, b) => a - b);
+    const rel = dev[dev.length >> 1] * cosA / sinA / Math.asin(sinA);
+    return { a: s.x.map(v => v / m), cosA, sinA, rel, used: rays.length / pts.length };
+  }
+  function coneOutline(a, cosA, sinA, f, u0, v0, N) {
+    const t = Math.abs(a[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], e1 = unit(cross(a, t)), e2 = cross(a, e1), out = [];
+    for (let k = 0; k < (N || 72); k++) {
+      const th = 2 * Math.PI * k / (N || 72), c = Math.cos(th), s = Math.sin(th);
+      const d = [0, 1, 2].map(i => a[i] * cosA + (e1[i] * c + e2[i] * s) * sinA);
+      if (d[2] > 1e-6) out.push({ x: u0 + f * d[0] / d[2], y: v0 + f * d[1] / d[2] });
+    }
+    return out;
   }
   // direction of the centre (unit vector a) and the ball's angular radius, from its outline points when they are known
   function sight(c, st) {
@@ -988,9 +1001,13 @@ const PQ = (() => {
       return { r, X: dot(W, e1), Y: dot(W, e2) };
     };
     const J = place(pts[0]);
+    // size of each object if the camera is as high as the jack says (the jack's size is known): used to drop stones and
+    // other things that are not boules; it does not depend on the other balls
+    const sizeAt = (p, Hc) => { const na = dot(n, p.s.a); return 2 * Hc * p.s.sinA / (na + p.s.sinA); };
     const out = balls.map((b, i) => {
       const B = place(pts[i + 1]), centre = Math.hypot(B.X - J.X, B.Y - J.Y);
-      return { ...b, idx: i, ...B, centre, edge: centre - B.r - J.r, H: Hs[i + 1], outlier: !!b.outlier };
+      return { ...b, idx: i, ...B, centre, edge: centre - B.r - J.r, H: Hs[i + 1], outlier: !!b.outlier,
+        dJack: sizeAt(pts[i + 1], Hs[0]), round: pts[i + 1].s.rel };
     });
     const spread = Hs.length > 2 ? (Hsorted[Hsorted.length - 1] - Hsorted[0]) / H : 0;
     const tiltDeg = Math.acos(Math.min(1, n[2])) * 180 / Math.PI;
@@ -1115,7 +1132,7 @@ const PQ = (() => {
     return { kind, w, h, f, H, u0, v0, jack, boules, tilt: tilt || null };
   }
 
-  return { subpixEdges, fineOutline, ringContrast, groundRing, __direct: measureDirect, solve3, fitCircle, robustFit, prepare, findJack, jackAt, findBoules, bouleAt, measure, score, scene, downFromTilt, groundFromSizes };
+  return { subpixEdges, fineOutline, ringContrast, groundRing, __direct: measureDirect, solve3, fitCircle, robustFit, prepare, findJack, jackAt, findBoules, bouleAt, measure, score, scene, downFromTilt, groundFromSizes, fitCone, coneOutline };
 })();
 if (typeof module !== 'undefined') module.exports = PQ;
 
@@ -1223,10 +1240,38 @@ function findBalls() {
   st.jack = refineFull(st.jack, true);
   st.balls = PQ.findBoules(st.P, R(), st.jack).map(b => refineFull({ cx: b.cx, cy: b.cy, r: b.r, pts: b.pts, team: null }));
   st.balls.sort((a, b) => Math.hypot(a.cx - st.jack.cx, a.cy - st.jack.cy) - Math.hypot(b.cx - st.jack.cx, b.cy - st.jack.cy));
+  dropNonBoules();
   st.sel = [];
   if (st.demo) st.balls.forEach(b => { let k = 0, d = 1e9; st.demo.boules.forEach((t, i) => { const e = Math.hypot(t.px.x * st.demo.sc - b.cx, t.px.y * st.demo.sc - b.cy); if (e < d) { d = e; k = i; } }); b.truth = st.demo.boules[k].edge; });
-  msg = `พบ ${st.balls.length} ลูก · แตะลูกที่ขาดเพื่อเพิ่ม`;
+  msg = `พบ ${st.balls.length} ลูก` + (st.dropped ? ` · ตัดวัตถุที่ขนาดหรือรูปร่างไม่ใช่ลูกเปตองออก ${st.dropped} ชิ้น` : '') + ' · แตะลูกที่ขาดเพื่อเพิ่ม';
   fitView();
+}
+// A boule is 6.4-8.0 cm across (worn ones a little less). Every object found in the picture is sized in centimetres from
+// the camera model: once with the camera height from the other balls and once with the height from the jack alone. An
+// object is dropped when both sizes are outside the range (a stone, a shoe, a shadow), or when its outline is not round.
+const D_MIN = 6.2, D_MAX = 8.3, ROUND_MAX = 0.08;
+function dropNonBoules() {
+  let dropped = 0;
+  for (let it = 0; it < 3 && st.balls.length; it++) {
+    const m = measure(); if (!m || m.tiltSrc === 'direct' || !m.balls.length) break;
+    const bad = new Set();
+    m.balls.forEach((b, i) => {
+      const sb = st.balls[i]; if (sb.manual || sb.tapped) return;
+      const out = D => !(D >= D_MIN && D <= D_MAX);
+      if ((out(2 * b.r) && out(b.dJack)) || b.round > ROUND_MAX) bad.add(i);
+    });
+    if (!bad.size || bad.size === st.balls.filter(b => !b.manual && !b.tapped).length) break;   // never drop every ball
+    dropped += bad.size; st.balls = st.balls.filter((_, i) => !bad.has(i)); st.balls.forEach(b => { b.outlier = false; });
+  }
+  st.dropped = dropped;
+}
+function trueOutline(c) {
+  if (!c || !c.pts || c.pts.length < 8 || !st.w) return null;
+  const f = (st.frImg || opt().fr) * Math.max(st.w, st.h);
+  if (c._olPts === c.pts && c._olF === f) return c._ol;
+  const k = PQ.fitCone(c.pts, f, st.w / 2, st.h / 2);
+  c._ol = k ? PQ.coneOutline(k.a, k.cosA, k.sinA, f, st.w / 2, st.h / 2, 72) : null; c._olPts = c.pts; c._olF = f;
+  return c._ol;
 }
 function fitView() {
   if (!st.jack) { st.view = null; return; }
@@ -1260,7 +1305,9 @@ function draw() {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(st.work, vw.x, vw.y, vw.w, vw.h, 0, 0, cv.width, cv.height);
   ctx.setTransform(dpr * s, 0, 0, dpr * s, -vw.x * dpr * s, -vw.y * dpr * s);
   const u = 1 / s, cA = col('--ta'), cB = col('--tb');
-  const ring = (c, color, lw, dash) => { ctx.beginPath(); ctx.arc(c.cx, c.cy, c.r, 0, 7); ctx.lineWidth = lw * u; ctx.strokeStyle = color; ctx.setLineDash(dash ? [5 * u, 4 * u] : []); ctx.stroke(); ctx.setLineDash([]); };
+  // the outline drawn is the ball's true outline in the picture (an ellipse away from the middle), from its cone of rays
+  const ring = (c, color, lw, dash) => { ctx.beginPath(); const O = trueOutline(c);
+    if (O && O.length > 8) { O.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); } else ctx.arc(c.cx, c.cy, c.r, 0, 7); ctx.lineWidth = lw * u; ctx.strokeStyle = color; ctx.setLineDash(dash ? [5 * u, 4 * u] : []); ctx.stroke(); ctx.setLineDash([]); };
   const badge = (x, y, txt, bg) => {
     ctx.font = `600 ${12 * u}px system-ui, sans-serif`;
     const tw = ctx.measureText(txt).width, ww = Math.max(tw + 10 * u, 18 * u);
@@ -1427,7 +1474,7 @@ cv.addEventListener('click', e => {
     return update();
   }
   const f = PQ.bouleAt(st.P, x, y, R());
-  if (f && !st.balls.some(b => Math.hypot(b.cx - f.cx, b.cy - f.cy) < (b.r + f.r) * 0.85) && Math.hypot(f.cx - st.jack.cx, f.cy - st.jack.cy) > f.r) { st.balls.push(refineFull({ cx: f.cx, cy: f.cy, r: f.r, pts: f.pts, team: null })); msg = 'เพิ่มลูกแล้ว'; }
+  if (f && !st.balls.some(b => Math.hypot(b.cx - f.cx, b.cy - f.cy) < (b.r + f.r) * 0.85) && Math.hypot(f.cx - st.jack.cx, f.cy - st.jack.cy) > f.r) { st.balls.push({ ...refineFull({ cx: f.cx, cy: f.cy, r: f.r, pts: f.pts, team: null }), tapped: true }); msg = 'เพิ่มลูกแล้ว'; }
   else msg = 'ตรงนี้ไม่พบลูกเปตอง ลองแตะกลางลูก';
   update();
 });
@@ -1446,13 +1493,23 @@ $('mAll').onclick = () => setMode('all'); $('mPair').onclick = () => setMode('pa
 $('tJack').onclick = () => { if (st.P) { st.tool = st.tool === 'jack' ? null : 'jack'; update(); } };
 $('tDel').onclick = () => { if (st.P) { st.tool = st.tool === 'del' ? null : 'del'; update(); } };
 $('tEdit').onclick = () => { if (st.P) { st.tool = st.tool === 'edit' ? null : 'edit'; msg = st.tool ? 'แตะลูกหรือลูกเป้าที่ต้องการปรับขอบ' : ''; update(); } };
-// ---------- outline editor: a magnified view of one ball, drag to move the circle, slider for its size ----------
+// ---------- outline editor: a magnified view of one ball. The green line is the outline a sphere really has in the
+// picture (the cone of rays that touch it, cut by the image plane): a circle in the middle of the picture and an ellipse
+// towards the edges. Drag inside to move it, drag its edge or the slider to change its size. ----------
 let ed = null;
+const edRay = p => { const x = (p.x - ed.u0) / ed.f, y = (p.y - ed.v0) / ed.f, m = Math.hypot(x, y, 1); return [x / m, y / m, 1 / m]; };
+const edAngle = p => { const q = edRay(p); return Math.acos(Math.max(-1, Math.min(1, q[0] * ed.a[0] + q[1] * ed.a[1] + q[2] * ed.a[2]))); };
+const edCentre = A => ({ x: ed.u0 + ed.f * A[0] / A[2], y: ed.v0 + ed.f * A[1] / A[2] });
+const edOutline = N => PQ.coneOutline(ed.a, Math.cos(ed.al), Math.sin(ed.al), ed.f, ed.u0, ed.v0, N || 96);
 function openEditor(which) {
   const c = which === 'jack' ? st.jack : st.balls[which];
   const src = st.src || st.work, k = (src.width || src.videoWidth) / st.w;
-  // the magnified view stays put; the circle moves and grows on top of it
-  ed = { which, k, src, cx: c.cx, cy: c.cy, r: c.r, r0: c.r, vx: c.cx, vy: c.cy, view: c.r * 2.2 };
+  const f = (st.frImg || opt().fr) * Math.max(st.w, st.h), u0 = st.w / 2, v0 = st.h / 2;
+  let cone = c.pts && c.pts.length >= 8 ? PQ.fitCone(c.pts, f, u0, v0) : null;
+  if (!cone) { const q = [(c.cx - u0) / f, (c.cy - v0) / f, 1], m = Math.hypot(q[0], q[1], 1), t = Math.atan(c.r / f); cone = { a: q.map(v => v / m), cosA: Math.cos(t), sinA: Math.sin(t) }; }
+  const al = Math.atan2(cone.sinA, cone.cosA);
+  // the magnified view stays put; the outline moves and grows on top of it
+  ed = { which, k, src, f, u0, v0, a: cone.a.slice(), a0: cone.a.slice(), al, al0: al, vx: c.cx, vy: c.cy, view: c.r * 2.2 };
   $('edTitle').textContent = which === 'jack' ? 'ปรับขอบลูกเป้า' : `ปรับขอบลูก ${which + 1}`;
   $('edDel').hidden = which === 'jack';
   $('edR').value = 500; $('edSheet').hidden = false; drawEditor();
@@ -1465,34 +1522,38 @@ function drawEditor() {
   g.clearRect(0, 0, W, W);
   const x0 = (ed.vx - ed.view) * ed.k, y0 = (ed.vy - ed.view) * ed.k, sz = 2 * ed.view * ed.k;
   g.imageSmoothingQuality = 'high'; g.drawImage(ed.src, x0, y0, sz, sz, 0, 0, W, W);
-  const X = W / 2 + (ed.cx - ed.vx) * s, Y = W / 2 + (ed.cy - ed.vy) * s, R = ed.r * s;
-  g.lineWidth = 3 * dpr; g.strokeStyle = '#000000aa'; g.beginPath(); g.arc(X, Y, R, 0, 7); g.stroke();
-  g.lineWidth = 1.6 * dpr; g.strokeStyle = '#34c759'; g.beginPath(); g.arc(X, Y, R, 0, 7); g.stroke();
-  g.fillStyle = '#34c759'; g.beginPath(); g.arc(X, Y, 3.5 * dpr, 0, 7); g.fill();
-  // handle on the right edge: drag it to change the size
-  g.fillStyle = '#ffffff'; g.strokeStyle = '#34c759'; g.lineWidth = 2.5 * dpr; g.beginPath(); g.arc(X + R, Y, 9 * dpr, 0, 7); g.fill(); g.stroke();
+  const toC = p => [W / 2 + (p.x - ed.vx) * s, W / 2 + (p.y - ed.vy) * s];
+  const O = edOutline(96);
+  const path = () => { g.beginPath(); O.forEach((p, i) => { const [X, Y] = toC(p); if (i) g.lineTo(X, Y); else g.moveTo(X, Y); }); g.closePath(); };
+  g.lineWidth = 3 * dpr; g.strokeStyle = '#000000aa'; path(); g.stroke();
+  g.lineWidth = 1.6 * dpr; g.strokeStyle = '#34c759'; path(); g.stroke();
+  const [CX, CY] = toC(edCentre(ed.a));
+  g.fillStyle = '#34c759'; g.beginPath(); g.arc(CX, CY, 3.5 * dpr, 0, 7); g.fill();
+  // handle on the right-most point of the outline: drag it to change the size
+  const hp = O.reduce((m, p) => p.x > m.x ? p : m, O[0]), [HX, HY] = toC(hp);
+  g.fillStyle = '#ffffff'; g.strokeStyle = '#34c759'; g.lineWidth = 2.5 * dpr; g.beginPath(); g.arc(HX, HY, 9 * dpr, 0, 7); g.fill(); g.stroke();
 }
 (() => {
   const cvE = $('edCv'); let drag = null;
   const toImg = e => { const r = cvE.getBoundingClientRect(), s = r.width / (2 * ed.view); return { x: ed.vx + (e.clientX - r.left - r.width / 2) / s, y: ed.vy + (e.clientY - r.top - r.height / 2) / s }; };
+  const syncSlider = () => { $('edR').value = Math.round(Math.max(0, Math.min(1000, (ed.al / ed.al0 - 0.6) / 0.8 * 1000))); };
   cvE.addEventListener('pointerdown', e => {
     if (!ed) return; e.preventDefault(); cvE.setPointerCapture(e.pointerId);
-    const p = toImg(e), d = Math.hypot(p.x - ed.cx, p.y - ed.cy);
-    // near the edge (or outside): change the size; inside: move the circle
-    drag = Math.abs(d - ed.r) < ed.r * 0.3 || d > ed.r ? { mode: 'size' } : { mode: 'move', px: p.x, py: p.y, cx: ed.cx, cy: ed.cy };
-    if (drag.mode === 'size') { ed.r = Math.max(2, d); syncSlider(); drawEditor(); }
+    const p = toImg(e), th = edAngle(p);
+    // near the edge (or outside): change the size; inside: move the outline
+    drag = Math.abs(th - ed.al) < ed.al * 0.3 || th > ed.al ? { mode: 'size' } : { mode: 'move', p0: p, c0: edCentre(ed.a) };
+    if (drag.mode === 'size') { ed.al = Math.max(1e-4, th); syncSlider(); drawEditor(); }
   });
   cvE.addEventListener('pointermove', e => {
     if (!drag || !ed) return; e.preventDefault();
     const p = toImg(e);
-    if (drag.mode === 'move') { ed.cx = drag.cx + (p.x - drag.px); ed.cy = drag.cy + (p.y - drag.py); }
-    else { ed.r = Math.max(2, Math.hypot(p.x - ed.cx, p.y - ed.cy)); syncSlider(); }
+    if (drag.mode === 'move') ed.a = edRay({ x: drag.c0.x + (p.x - drag.p0.x), y: drag.c0.y + (p.y - drag.p0.y) });
+    else { ed.al = Math.max(1e-4, edAngle(p)); syncSlider(); }
     drawEditor();
   });
   const end = () => { drag = null; };
   cvE.addEventListener('pointerup', end); cvE.addEventListener('pointercancel', end);
-  const syncSlider = () => { $('edR').value = Math.round(Math.max(0, Math.min(1000, (ed.r / ed.r0 - 0.6) / 0.8 * 1000))); };
-  $('edR').addEventListener('input', () => { if (!ed) return; ed.r = ed.r0 * (0.6 + 0.8 * $('edR').value / 1000); drawEditor(); });
+  $('edR').addEventListener('input', () => { if (!ed) return; ed.al = ed.al0 * (0.6 + 0.8 * $('edR').value / 1000); drawEditor(); });
   const close = () => { ed = null; $('edSheet').hidden = true; };
   $('edCancel').onclick = close;
   $('edDel').onclick = () => { if (ed && ed.which !== 'jack') { st.balls.splice(ed.which, 1); st.sel = []; msg = 'ลบแล้ว'; } close(); st.tool = null; update(); };
@@ -1500,18 +1561,18 @@ function drawEditor() {
     if (!ed) return;
     const c0 = ed.which === 'jack' ? st.jack : st.balls[ed.which];
     // nothing moved: keep the measured outline exactly as it was
-    if (Math.hypot(ed.cx - c0.cx, ed.cy - c0.cy) < 0.05 && Math.abs(ed.r - c0.r) < 0.05) { close(); st.tool = null; return update(); }
-    // moved or resized: the measured outline points are shifted and scaled with the circle, so their shape (which is not
-    // a perfect circle away from the middle of the picture) is kept; a ball without measured points gets a circle
-    const k = ed.r / c0.r, pts = c0.pts && c0.pts.length >= 8
-      ? c0.pts.map(p => ({ x: ed.cx + (p.x - c0.cx) * k, y: ed.cy + (p.y - c0.cy) * k }))
-      : Array.from({ length: 72 }, (_, i) => { const t = 2 * Math.PI * i / 72; return { x: ed.cx + ed.r * Math.cos(t), y: ed.cy + ed.r * Math.sin(t) }; });
+    const p0 = edCentre(ed.a0), p1 = edCentre(ed.a);
+    if (Math.hypot(p1.x - p0.x, p1.y - p0.y) < 0.05 && Math.abs(ed.al - ed.al0) < 1e-6 * ed.al0) { close(); st.tool = null; return update(); }
+    // moved or resized: the outline becomes the true outline of a sphere set by hand (72 points on the ellipse)
+    const pts = edOutline(72);
+    const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length, cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+    const r = pts.reduce((s, p) => s + Math.hypot(p.x - cx, p.y - cy), 0) / pts.length;
     // the ground and the camera height found before are kept, so that only the adjusted ball's distance changes
     // (adjusting the jack moves every distance, as all are measured to it)
     if (M && M.n && M.tiltSrc !== 'direct' && !st.ground) st.ground = { n: M.n, H: M.H, src: M.tiltSrc };
     if (ed.which === 'jack') st.balls.forEach(b => { b.fix = null; });
     else st.balls.forEach((b, i) => { if (i !== ed.which && !b.fix && M && M.balls[i]) b.fix = { unc: M.balls[i].unc }; });
-    const upd = { cx: ed.cx, cy: ed.cy, r: ed.r, pts, manual: true, fix: null };
+    const upd = { cx, cy, r, pts, manual: true, fix: null };
     if (ed.which === 'jack') st.jack = { ...st.jack, ...upd }; else st.balls[ed.which] = { ...st.balls[ed.which], ...upd };
     msg = 'ปรับขอบแล้ว'; close(); st.tool = null; update();
   };
@@ -1565,6 +1626,10 @@ try { const z = JSON.parse(localStorage.getItem('pq_zero') || 'null'); if (z && 
 const lv = $('lvl'), lctx = lv.getContext('2d');
 let camStart = 0;
 const onOri = e => { if (e.beta === null || e.beta === undefined) return; tilt = { b: e.beta, g: e.gamma }; };
+// how fast the phone is turning (degrees per second) over the last few readings: the photo is taken only while the hand
+// is still, so it is not blurred; this is checked at the moment itself, with no waiting
+let rot = [];
+const onMot = e => { const r = e.rotationRate; if (!r || r.alpha === null || r.alpha === undefined) return; rot.push(Math.hypot(r.alpha || 0, r.beta || 0, r.gamma || 0)); if (rot.length > 3) rot.shift(); };
 // focal length from the photo's EXIF (35 mm equivalent), so photos from other phones or cameras get their own f
 function exifF35(buf) {
   try {
@@ -1594,18 +1659,19 @@ function alertRow(t) { msg = t; update(); }
 async function startShoot() {
   if (embedded || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('shootFile').click(); return; }
   try { if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (e) {}
-  tilt = { b: null, g: null };
-  addEventListener('deviceorientation', onOri);
+  try { if (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) await DeviceMotionEvent.requestPermission(); } catch (e) {}
+  tilt = { b: null, g: null }; rot = [];
+  addEventListener('deviceorientation', onOri); addEventListener('devicemotion', onMot);
   try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false }); }
-  catch (e) { removeEventListener('deviceorientation', onOri); $('shootFile').click(); return; }
+  catch (e) { removeEventListener('deviceorientation', onOri); removeEventListener('devicemotion', onMot); $('shootFile').click(); return; }
   $('camera').hidden = false; $('zeroSheet').hidden = true; document.body.style.overflow = 'hidden';
   const v = $('video'); v.srcObject = stream; await v.play().catch(() => {});
   levelSince = 0; camStart = performance.now(); loop();
 }
-function closeCam() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; cancelAnimationFrame(raf); $('camera').hidden = true; document.body.style.overflow = ''; removeEventListener('deviceorientation', onOri); }
+function closeCam() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; cancelAnimationFrame(raf); $('camera').hidden = true; document.body.style.overflow = ''; removeEventListener('deviceorientation', onOri); removeEventListener('devicemotion', onMot); }
 function snap() { const v = $('video'); if (!v.videoWidth) return; const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); c.tilt = tilt.b !== null ? { b: tilt.b - zero.b, g: tilt.g - zero.g, a: scrAngle() } : null; closeCam(); aimHint = true; setImage(c, null); }
 const scrAngle = () => (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (typeof window.orientation === 'number' ? window.orientation : 0);
-const HOLD = 900, OKDEG = 1.5;
+const OKDEG = 1.5, STILL = 6, WARM = 600;   // degrees of tilt, degrees per second of turning, ms for the camera to settle
 function loop() {
   const W = lv.clientWidth, H = lv.clientHeight, dpr = devicePixelRatio || 1;
   if (lv.width !== Math.round(W * dpr)) { lv.width = Math.round(W * dpr); lv.height = Math.round(H * dpr); }
@@ -1615,8 +1681,7 @@ function loop() {
   const db = has ? tilt.b - zero.b : 0, dg = has ? tilt.g - zero.g : 0;
   const ang = Math.hypot(db, dg), ok = has && ang < OKDEG;
   const now = performance.now();
-  if (ok) { if (!levelSince) levelSince = now; } else levelSince = 0;
-  const prog = ok ? Math.min(1, (now - levelSince) / HOLD) : 0;
+  const still = !rot.length || Math.max(...rot) < STILL, warm = now - camStart > WARM && $('video').videoWidth > 0;
   const tone = ok ? '#8bc34a' : '#ffffff';
   // level ball: rolls towards the lower side of the phone and sits in the centre ring when the phone is level
   const ballR = R * 0.16, ringR = R * 0.3;
@@ -1641,13 +1706,13 @@ function loop() {
   [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([ux, uy]) => { lctx.moveTo(cx + ux * R * 0.62, cy + uy * R * 0.62); lctx.lineTo(cx + ux * R * 1.18, cy + uy * R * 1.18); });
   lctx.stroke();
   lctx.lineWidth = 2.5; lctx.beginPath(); lctx.arc(cx, cy, ringR, 0, 2 * Math.PI); lctx.stroke();
-  if (prog > 0 && auto) { lctx.strokeStyle = '#ffffff'; lctx.lineWidth = 5; lctx.beginPath(); lctx.arc(cx, cy, R + 9, -Math.PI / 2, -Math.PI / 2 + prog * 2 * Math.PI); lctx.stroke(); }
   lctx.shadowBlur = 0;
   const t = $('lvlTxt');
   if (!has) t.textContent = now - camStart > 1500 ? 'เครื่องนี้ไม่มีเซนเซอร์วัดระดับ (เช่น คอมพิวเตอร์) จึงไม่มีลูกบอกระดับ เล็งลูกเป้าให้อยู่กลางเป้าแล้วกดปุ่มถ่าย' : 'เล็งลูกเป้าให้อยู่กลางเป้า ถือโทรศัพท์ให้ขนานพื้น';
-  else if (ok) t.textContent = auto ? 'ได้ระดับแล้ว ถือนิ่งไว้ ระบบกำลังถ่าย' : 'ได้ระดับแล้ว กดปุ่มถ่ายได้เลย';
+  else if (ok) t.textContent = !auto ? 'ได้ระดับแล้ว กดปุ่มถ่ายได้เลย' : still ? 'ได้ระดับแล้ว กำลังถ่าย' : 'ได้ระดับแล้ว มือยังขยับอยู่ ถือนิ่ง ๆ';
   else t.textContent = `เอียงอยู่ ${ang.toFixed(1)}° ยกด้านที่ลูกกลิ้งไปขึ้น จนลูกเข้าวงกลางเป้า`;
-  if (ok && auto && prog >= 1 && $('zeroSheet').hidden) { levelSince = 0; return snap(); }
+  // the moment the phone is level and still, the frame on screen is taken at once
+  if (ok && still && warm && auto && $('zeroSheet').hidden) return snap();
   raf = requestAnimationFrame(loop);
 }
 $('zeroBtn').onclick = () => { $('zeroSheet').hidden = false; };
@@ -1671,7 +1736,7 @@ $('demoSand').onclick = () => demo('sand'); $('demoRed').onclick = () => demo('r
 
 new ResizeObserver(() => draw()).observe(document.querySelector('.stage'));
 try { if (!embedded && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
-window.__pq = { st, demo, show };
+window.__pq = { st, demo, show, get ed() { return ed; }, edOutline, edCentre };
 show('home');
 }
 </script>
