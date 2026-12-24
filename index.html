@@ -234,7 +234,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
     </div>
     <div class="cap"></div>
     <div class="group plain"><button class="row" id="clearHist"><span class="t" style="color:var(--tb)">ล้างประวัติทั้งหมด</span></button></div>
-    <p class="foot">Petanque Lens เวอร์ชัน 1.4</p>
+    <p class="foot">Petanque Lens เวอร์ชัน 1.5</p>
   </section>
 </div>
 
@@ -1335,26 +1335,33 @@ function draw() {
     const pr = W => W[2] > 1 ? { x: cam.u0 + cam.f * W[0] / W[2], y: cam.v0 + cam.f * W[1] / W[2] } : null;
     const a = pr(A), b = pr(B); return a && b ? [a, b] : null;
   };
-  const fromCamera = !!st.tilt;            // photo taken in the app: rings around the jack; uploaded photo: distance lines
-  if (st.jack) ring(st.jack, '#e8590c', 2.5);
-  if (M && st.mode === 'pts' && fromCamera) { const sc = PQ.score(M.balls.filter(b => !b.outlier)); if (sc && sc.opp) gring(M.balls[sc.opp.idx], '#ffffff', 1.6, true); }
+  // as in the reference app: dashed rings on the ground around the jack through each ball, and each ball covered by a
+  // disc with its rank; the distance in cm is written under the ball
+  const TEAL = '#1aa79c', RINGC = '#5dffb4';
+  const show = i => st.mode === 'all' || st.mode === 'pts' || (st.mode === 'pair' && st.sel.includes(i));
+  if (M) st.balls.forEach((b, i) => { const mb = M.balls[i]; if (mb && !b.outlier && show(i) && st.mode !== 'pts') gring(mb, RINGC, 1.4, true); });
+  if (M && st.mode === 'pts') { const sc = PQ.score(M.balls.filter(b => !b.outlier)); if (sc && sc.opp) gring(M.balls[sc.opp.idx], '#ffffff', 1.6, true); }
+  const disc = (c, fill, lw) => {
+    ctx.beginPath(); const O = trueOutline(c);
+    if (O && O.length > 8) { O.forEach((p, k) => k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); } else ctx.arc(c.cx, c.cy, c.r, 0, 7);
+    ctx.globalAlpha = 0.84; ctx.fillStyle = fill; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.lineWidth = lw * u; ctx.strokeStyle = '#8ff3e6'; ctx.stroke();
+  };
+  const rankNum = (c, n) => {
+    const fs = Math.max(14 * u, c.r * 1.15);
+    ctx.font = `700 ${fs}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = fs * 0.12; ctx.strokeStyle = '#0b3b37'; ctx.strokeText(String(n), c.cx, c.cy + fs * 0.04);
+    ctx.fillStyle = '#ffffff'; ctx.fillText(String(n), c.cx, c.cy + fs * 0.04);
+    ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+  };
   st.balls.forEach((b, i) => {
-    const c = b.team === 'A' ? cA : b.team === 'B' ? cB : '#ffffff', sel = st.sel.includes(i), mb = M && M.balls[i];
+    const mb = M && M.balls[i], sel = st.sel.includes(i);
     if (b.outlier) { ctx.globalAlpha = 0.5; ring(b, '#ffffff', 1.5, true); ctx.globalAlpha = 1; badge(b.cx, b.cy + b.r + 12 * u, '?', '#000000aa'); return; }
-    if (mb && (st.mode === 'pair' ? sel : st.mode === 'all' || st.mode === 'pts')) {
-      if (fromCamera) { if (st.mode !== 'pts') { ctx.globalAlpha = 0.85; gring(mb, b.team ? c : '#7CFC9A', 1.4); ctx.globalAlpha = 1; } }
-      else {
-        const s2 = seg(mb);
-        if (s2) {
-          const col2 = b.team ? c : '#ffeb3b';
-          ctx.lineWidth = 3.2 * u; ctx.strokeStyle = '#000000aa'; ctx.beginPath(); ctx.moveTo(s2[0].x, s2[0].y); ctx.lineTo(s2[1].x, s2[1].y); ctx.stroke();
-          ctx.lineWidth = 1.8 * u; ctx.strokeStyle = col2; ctx.beginPath(); ctx.moveTo(s2[0].x, s2[0].y); ctx.lineTo(s2[1].x, s2[1].y); ctx.stroke();
-          ctx.fillStyle = col2; ctx.beginPath(); ctx.arc(s2[1].x, s2[1].y, 2.6 * u, 0, 7); ctx.fill();
-        }
-      }
-    }
-    ring(b, c, sel ? 3.5 : 2);
-    badge(b.cx, b.cy + b.r + 12 * u, mb ? `${mb.rank} · ${f2(mb.edge)} cm` : `${i + 1}`, b.team === 'A' ? cA : b.team === 'B' ? cB : '#000000aa');
+    const fill = b.team === 'A' ? cA : b.team === 'B' ? cB : TEAL;
+    if (!mb || !show(i)) { ring(b, b.team ? fill : '#ffffff', sel ? 3.5 : 2); return; }
+    disc(b, fill, sel ? 3.5 : 1.6);
+    rankNum(b, mb.rank);
+    badge(b.cx, b.cy + b.r + 12 * u, `${f2(mb.edge)} cm`, '#000000b0');
   });
 }
 
@@ -1673,9 +1680,10 @@ function snap(avg) { const v = $('video'); if (!v.videoWidth) return; const c = 
 const scrAngle = () => (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (typeof window.orientation === 'number' ? window.orientation : 0);
 // the photo is taken only after the phone has stayed level and still for HOLD ms: a frame grabbed while the hand is still
 // swinging towards level comes from a moment when the phone was still tilted (the picture on screen lags the sensor)
-const OKDEG = 1.2, STILL = 5, WARM = 600, HOLD = 900, DRIFT = 0.6;   // degrees, degrees per second, ms, ms, degrees
+const OKDEG = 1.2, STILL = 5, WARM = 600, HOLD = 1000, DRIFT = 0.6;   // degrees, degrees per second, ms, ms, degrees
 let hold = null, bub = null;
-const hueOf = a => Math.max(0, Math.min(120, 120 * (1 - (a - OKDEG) / (6 - OKDEG))));   // 120 green (level) ... 0 red (6° or more)
+// colour of the tilt disc: red when far from level, through orange and yellow-green, to green when level
+const discCol = a => { const x = Math.max(0, Math.min(1, (a - OKDEG) / (5 - OKDEG))), h = a < OKDEG ? 120 : 120 * (1 - Math.pow(x, 0.6)), sat = h > 45 && h < 100 ? 62 : 80; return { h, sat }; };
 function loop() {
   const W = lv.clientWidth, H = lv.clientHeight, dpr = devicePixelRatio || 1;
   if (lv.width !== Math.round(W * dpr)) { lv.width = Math.round(W * dpr); lv.height = Math.round(H * dpr); }
@@ -1685,7 +1693,7 @@ function loop() {
   const db = has ? tilt.b - zero.b : 0, dg = has ? tilt.g - zero.g : 0;
   const ang = Math.hypot(db, dg), ok = has && ang < OKDEG;
   const now = performance.now();
-  const turning = rot.length ? Math.max(...rot) : 0, still = turning < STILL;
+  const still = !rot.length || Math.max(...rot) < STILL;
   const warm = now - camStart > WARM && $('video').videoWidth > 0;
   // level and still: keep the readings; leaving level, moving the hand or drifting more than DRIFT starts again
   if (ok && still && warm) {
@@ -1693,38 +1701,33 @@ function loop() {
     hold.s.push([now, db, dg]);
   } else hold = null;
   const prog = hold ? Math.min(1, (now - hold.t0) / HOLD) : 0;
-  // tilt disc: a large see-through disc that slides towards the lower side of the phone and turns from red through
-  // yellow to green as the phone comes level; it sits on the target when the phone is level
+  // target, fixed in the middle of the screen (aim it at the jack): outer ring, inner ring in four arcs,
+  // cross ticks through both rings and a small centre ring
+  lctx.strokeStyle = 'rgba(198,232,107,0.92)'; lctx.lineCap = 'butt';
+  lctx.lineWidth = 3.5; lctx.beginPath(); lctx.arc(cx, cy, R, 0, 2 * Math.PI); lctx.stroke();
+  for (let q = 0; q < 4; q++) { const a0 = q * Math.PI / 2 + 0.2, a1 = (q + 1) * Math.PI / 2 - 0.2; lctx.beginPath(); lctx.arc(cx, cy, R * 0.86, a0, a1); lctx.stroke(); }
+  lctx.beginPath();
+  [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([ux, uy]) => { lctx.moveTo(cx + ux * R * 0.72, cy + uy * R * 0.72); lctx.lineTo(cx + ux * R * 1.14, cy + uy * R * 1.14); });
+  lctx.stroke();
+  lctx.lineWidth = 3; lctx.beginPath(); lctx.arc(cx, cy, R * 0.12, 0, 2 * Math.PI); lctx.stroke();
+  // tilt disc, as large as the target: it slides towards the lower side of the phone, sits on the target when the
+  // phone is level, and turns bright green while the phone is held level and still
   if (has) {
     const n = PQ.downFromTilt(db, dg, scrAngle()), m = Math.hypot(n[0], n[1]);
     const deg = Math.asin(Math.min(1, m)) * 180 / Math.PI, off = R * 1.5 * Math.tanh(deg / 8);
     const tx = cx + (m ? n[0] / m : 0) * off, ty = cy + (m ? n[1] / m : 0) * off;
     if (!bub) bub = { x: tx, y: ty }; else { bub.x += (tx - bub.x) * 0.35; bub.y += (ty - bub.y) * 0.35; }
-    const h = hueOf(ang), fa = 0.28 + 0.32 * prog;
-    lctx.fillStyle = `hsla(${h},90%,52%,${fa})`; lctx.strokeStyle = `hsl(${h},90%,42%)`; lctx.lineWidth = 3;
-    lctx.beginPath(); lctx.arc(bub.x, bub.y, R * 0.82, 0, 2 * Math.PI); lctx.fill(); lctx.stroke();
-  }
-  // target: fixed in the middle of the screen (aim it at the jack); outer ring, four inner arcs, cross ticks, centre ring
-  lctx.shadowColor = '#00000090'; lctx.shadowBlur = 4;
-  lctx.strokeStyle = '#c6f36a'; lctx.lineCap = 'round';
-  lctx.lineWidth = 4; lctx.beginPath(); lctx.arc(cx, cy, R, 0, 2 * Math.PI); lctx.stroke();
-  lctx.lineWidth = 3;
-  for (let q = 0; q < 4; q++) { const a0 = q * Math.PI / 2 + 0.22, a1 = (q + 1) * Math.PI / 2 - 0.22; lctx.beginPath(); lctx.arc(cx, cy, R * 0.83, a0, a1); lctx.stroke(); }
-  lctx.beginPath();
-  [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([ux, uy]) => { lctx.moveTo(cx + ux * R * 0.62, cy + uy * R * 0.62); lctx.lineTo(cx + ux * R * 1.18, cy + uy * R * 1.18); });
-  lctx.stroke();
-  lctx.lineWidth = 2.5; lctx.beginPath(); lctx.arc(cx, cy, R * 0.14, 0, 2 * Math.PI); lctx.stroke();
-  lctx.shadowBlur = 0;
-  // how long the phone has been held level: a bright arc that closes round the target
-  if (hold && auto) {
-    lctx.strokeStyle = '#76ff03'; lctx.lineWidth = 7;
-    lctx.beginPath(); lctx.arc(cx, cy, R + 9, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * prog); lctx.stroke();
+    const { h, sat } = discCol(ang), Rd = R * 1.02;
+    const g = lctx.createRadialGradient(bub.x, bub.y, Rd * 0.1, bub.x, bub.y, Rd);
+    const a0 = 0.16 + 0.22 * prog, a1 = 0.34 + 0.22 * prog;
+    g.addColorStop(0, `hsla(${h},${sat}%,${62 + 8 * prog}%,${a0})`); g.addColorStop(1, `hsla(${h},${sat}%,${50 + 6 * prog}%,${a1})`);
+    lctx.fillStyle = g; lctx.beginPath(); lctx.arc(bub.x, bub.y, Rd, 0, 2 * Math.PI); lctx.fill();
+    lctx.strokeStyle = prog > 0 ? `hsl(122,${70 + 25 * prog}%,${36 + 10 * prog}%)` : `hsl(${h},${sat}%,38%)`;
+    lctx.lineWidth = 2 + 1.5 * prog; lctx.stroke();
   }
   const t = $('lvlTxt');
-  if (!has) t.textContent = now - camStart > 1500 ? 'เครื่องนี้ไม่มีเซนเซอร์วัดระดับ (เช่น คอมพิวเตอร์) เล็งลูกเป้าให้อยู่กลางเป้าแล้วกดปุ่มถ่าย' : 'เล็งลูกเป้าให้อยู่กลางเป้า แล้วถือโทรศัพท์ให้ขนานพื้น';
-  else if (!ok) t.textContent = `เอียงอยู่ ${ang.toFixed(1)}° ยกด้านที่วงกลมเลื่อนไปขึ้น จนวงกลมเข้ากลางเป้าและเป็นสีเขียว`;
-  else if (!still) t.textContent = 'ได้ระดับแล้ว มือยังขยับอยู่ ถือนิ่ง ๆ';
-  else t.textContent = !auto ? 'ได้ระดับแล้ว กดปุ่มถ่ายได้เลย' : 'ได้ระดับแล้ว ถือนิ่งไว้สักครู่ กำลังจะถ่าย';
+  if (!has) t.textContent = now - camStart > 1500 ? 'เครื่องนี้ไม่มีเซนเซอร์วัดระดับ (เช่น คอมพิวเตอร์) เล็งลูกเป้าให้อยู่กลางเป้าแล้วกดปุ่มถ่าย' : 'เล็งไปที่ลูกเป้า จากนั้นถือโทรศัพท์ในแนวราบเพื่อให้ระบบเริ่มตรวจจับ';
+  else t.textContent = !auto && ok ? 'ได้ระดับแล้ว กดปุ่มถ่ายได้เลย' : 'เล็งไปที่ลูกเป้า จากนั้นถือโทรศัพท์ในแนวราบเพื่อให้ระบบเริ่มตรวจจับ';
   // level and still for the whole of HOLD: take the frame now, with the tilt averaged over the last 0.3 s
   if (hold && prog >= 1 && auto && $('zeroSheet').hidden) {
     const last = hold.s.filter(x => now - x[0] <= 300), k = last.length || 1;
