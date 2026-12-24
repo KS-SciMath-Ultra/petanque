@@ -310,7 +310,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
     </div>
     <div class="cap"></div>
     <div class="group plain"><button class="row" id="clearHist"><span class="t" style="color:var(--tb)">ล้างประวัติทั้งหมด</span></button></div>
-    <p class="foot">Petanque Lens เวอร์ชัน 2.3</p>
+    <p class="foot">Petanque Lens เวอร์ชัน 2.4</p>
   </section>
 </div>
 
@@ -421,10 +421,13 @@ const embedded = window.self !== window.top;
 const st = { work: null, P: null, w: 0, h: 0, jack: null, balls: [], sel: [], mode: 'all', tool: null, trials: [], demo: null, zoom: true, view: null, calib: false };
 let M = null, msg = '', tab = 'home', view = 'home';
 const store = { get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
-['Db', 'Dj', 'tol', 'fr'].forEach(id => { const v = store.get('pq-' + id, null); if (v !== null) $(id).value = v; });
+['Db', 'Dj', 'tol', 'fr'].forEach(id => { const v = store.get('pq-' + id, null); if (v !== null) $(id).value = v; }); ['Cb', 'Cj'].forEach(id => { const v = store.get('pq-' + id, null); if (v) $(id).value = v; });
 $('autoTilt').checked = store.get('pq-autoTilt', true);
 $('toCentre').checked = store.get('pq-toCentre', true);
-const opt = () => ({ Db: +$('Db').value || 7.4, Dj: +$('Dj').value || 3, tol: +$('tol').value || 0, fr: +$('fr').value || 0.72, autoTilt: $('autoTilt').checked, toCentre: $('toCentre').checked });
+// calK: the factor from a check against a tape measure (1 = not checked). All lengths scale with the ball size the
+// camera height is worked out from, so the factor is applied to the sizes.
+const calK = () => { const k = +store.get('pq-k', 1); return k > 0.8 && k < 1.25 ? k : 1; };
+const opt = () => ({ Db: (+$('Db').value || 7.4) * calK(), Dj: (+$('Dj').value || 3) * calK(), Dset: +$('Db').value || 7.4, tol: +$('tol').value || 0, fr: +$('fr').value || 0.72, autoTilt: $('autoTilt').checked, toCentre: $('toCentre').checked });
 
 // ---------- navigation ----------
 function show(v) {
@@ -444,7 +447,7 @@ function setImage(src, demo, restore) {
   const w = Math.round(src.width * sc), h = Math.round(src.height * sc);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   c.getContext('2d').drawImage(src, 0, 0, w, h);
-  Object.assign(st, { work: c, w, h, jack: null, balls: [], sel: [], tool: st.calib ? 'calib' : null, view: null, trials: restore ? [] : st.trials, ground: null, tex: null, texKey: null, lines: null, lineKey: null, demo: demo ? { ...demo, sc: w / demo.w } : null, src: !restore && src.width > w * 1.05 ? src : null, tilt: src.tilt || (restore && restore.tilt) || (demo && demo.tilt) || null, frImg: src.fr || (restore && restore.frImg) || null });
+  Object.assign(st, { work: c, w, h, jack: null, balls: [], sel: [], tool: st.calib ? 'calib' : null, view: null, trials: restore ? [] : st.trials, ground: null, tex: null, texKey: null, lines: null, lineKey: null, rgb: null, demo: demo ? { ...demo, sc: w / demo.w } : null, src: !restore && src.width > w * 1.05 ? src : null, tilt: src.tilt || (restore && restore.tilt) || (demo && demo.tilt) || null, frImg: src.fr || (restore && restore.frImg) || null, kind: src.kind || (restore && restore.kind) || (demo ? 'demo' : 'gallery') });
   show('result'); $('busy').hidden = false; msg = ''; draw();
   setTimeout(() => {
     st.P = PQ.prepare({ w, h, data: c.getContext('2d').getImageData(0, 0, w, h).data });
@@ -476,18 +479,53 @@ function findJackAny(aim) {
   let j = aim ? PQD.jackAt(st.D, st.D.w / 2, st.D.h / 2) : null;
   if (!j) {
     const cs = PQD.findJack(st.D, { aim, all: true }) || [];
-    // only when it is not clear which patch is the jack (the outline check takes a moment for each)
-    const top = cs.length > 1 && cs[1].score >= 0.6 * cs[0].score ? cs.slice(0, 4) : cs.slice(0, 1);
+    // also the jack found by its edge (a jack whose colour is close to the ground's, like red on red soil)
+    const top = cs.slice(0, 9);
+    if (!isRough()) { const e = PQ.findJack(st.P); if (e && !top.some(c => Math.hypot(c.cx / st.dk - e.cx, c.cy / st.dk - e.cy) < 2 * e.r)) top.push({ cx: e.cx * st.dk, cy: e.cy * st.dk, r: e.r * st.dk, pts: null, score: 0.3 }); }
+    // a brass fitting, a painted mark or a toy can be as yellow as a jack, but its outline is not a sphere's
     const ranked = top.map(c => {
-      const f = fromD(c), s = st.rough ? f : sphereRefine(f, true), q = s.sphere ? s.sphere.q : 0.3, L = s.sphere && s.sphere.look;
+      const f = fromD(c), s = sphereRefine(f, true, st.rough), q = s.sphere ? s.sphere.q : 0.15, L = s.sphere && s.sphere.look;
       const plain = L ? Math.exp(-Math.max(0, L.tex - 25) / 15) : 1;
-      return { sc: c.score * (0.25 + q) * plain, c, f };
+      // a real jack is a ball: one side is lit, the other in shade; a flat painted spot has the same brightness all over
+      const solid = L ? Math.min(1, Math.max(0.05, (L.spread + L.hilite - 30) / 40)) : 0.5;
+      return { sc: c.score * Math.pow(q, 1.5) * plain * solid, c, f: s.sphere ? s : f };
     }).sort((a, b) => b.sc - a.sc);
-    if (ranked.length) j = ranked[0].c;
+    // the real jack has boules around it, each Db / Dj times its size and looking like steel (grey, with highlights):
+    // for the best few candidates, look for those and count how much they look like boules
+    if (ranked.length > 1) {
+      const k = opt().Db / opt().Dj, rough = isRough();
+      ranked.slice(0, 3).forEach(x => {
+        let sup = 0;
+        try {
+          const Rb = x.f.r * k, found = rough ? PQD.findBoules(st.D, Rb * st.dk, toD(x.f)).map(fromD) : PQ.findBoules(st.P, Rb, x.f);
+          (found || []).forEach(b => { if (Math.hypot(b.cx - x.f.cx, b.cy - x.f.cy) > 2 * x.f.r) sup += steelLook(b.cx, b.cy, b.r); });
+        } catch (e) {}
+        x.sup = sup; x.sc *= 0.3 + Math.min(4, sup);
+      });
+      ranked.slice(3).forEach(x => { x.sc *= 0.3; });
+      ranked.sort((a, b) => b.sc - a.sc);
+    }
+    if (ranked.length) return { ...ranked[0].f, auto: true };
   }
   if (j) return { ...fromD(j), auto: true };
   if (isRough()) return null;   // on grass or gravel the edge-based search mistakes shoes and stones for the jack
   return (aim ? PQ.jackAt(st.P, st.w / 2, st.h / 2) : null) || PQ.findJack(st.P);
+}
+// how much the inside of a circle in the working picture looks like a steel ball (0 to 1): a wide spread of brightness,
+// bright highlights, little colour (or the brown of rust); a fast check on a few hundred pixels
+function steelLook(cx, cy, r) {
+  if (!st.rgb) st.rgb = st.work.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, st.w, st.h).data;
+  const d = st.rgb, L = [], S = [], R = 0.8 * r, step = Math.max(1, Math.round(R / 14));
+  for (let y = Math.round(cy - R); y <= cy + R; y += step) for (let x = Math.round(cx - R); x <= cx + R; x += step) {
+    if (x < 0 || y < 0 || x >= st.w || y >= st.h || (x - cx) * (x - cx) + (y - cy) * (y - cy) > R * R) continue;
+    const i = 4 * (y * st.w + x), a = d[i], b = d[i + 1], c = d[i + 2], mx = Math.max(a, b, c), mn = Math.min(a, b, c);
+    L.push(0.3 * a + 0.59 * b + 0.11 * c); S.push(mx ? (mx - mn) / mx * 255 : 0);
+  }
+  if (L.length < 12) return 0;
+  L.sort((a, b) => a - b); S.sort((a, b) => a - b);
+  const p = (A, f) => A[Math.min(A.length - 1, Math.floor(A.length * f))], spread = p(L, 0.95) - p(L, 0.05), hil = p(L, 0.99) - p(L, 0.5), sat = p(S, 0.5);
+  const cl = v => Math.max(0, Math.min(1, v));
+  return cl((spread - 30) / 60) * cl((hil - 20) / 60) * (sat < 90 ? 1 : sat < 140 ? 0.5 : 0.1);
 }
 function jackAtAny(x, y) {
   const j = PQD.jackAt(st.D, x * st.dk, y * st.dk);
@@ -563,14 +601,14 @@ function sphereRefine(c, isJack, rough) {
   if (!c) return c;
   try {
     const src = st.src || st.work, SW = src.width || src.videoWidth, SH = src.height || src.videoHeight, k = SW / st.w, rf = c.r * k, q = Math.min(1, 110 / rf);
-    const half = Math.ceil(rf * q * 1.8) + 6, size = 2 * half, sx = c.cx * k - half / q, sy = c.cy * k - half / q;
+    const half = Math.ceil(rf * q * (isJack && !rough ? 2.3 : 1.8)) + 6, size = 2 * half, sx = c.cx * k - half / q, sy = c.cy * k - half / q;
     const cc = document.createElement('canvas'); cc.width = size; cc.height = size;
     const g = cc.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(src, sx, sy, size / q, size / q, 0, 0, size, size);
     const d = g.getImageData(0, 0, size, size).data, n = size * size, ch = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
     for (let i = 0; i < n; i++) { ch[0][i] = d[4 * i]; ch[1][i] = d[4 * i + 1]; ch[2][i] = d[4 * i + 2]; }
     const cam = { f: (st.frImg || opt().fr) * Math.max(SW, SH) * q, u0: (SW / 2 - sx) * q, v0: (SH / 2 - sy) * q };
-    const r = PQD.sphereFit({ w: size, h: size, ch }, cam, { cx: half, cy: half, r: rf * q }, rough ? { hough: false, bands: [0.07, 0.04, 0.025] } : {});
-    if (!r || r.quality < 0.45 || Math.hypot(r.cx - half, r.cy - half) > 0.25 * rf * q || r.r < 0.8 * rf * q || r.r > 1.25 * rf * q) return c;
+    const wide = isJack && !rough, r = PQD.sphereFit({ w: size, h: size, ch }, cam, { cx: half, cy: half, r: rf * q }, rough ? { hough: false, bands: [0.07, 0.04, 0.025] } : wide ? { kLo: 0.7, kHi: 1.6 } : {});
+    if (!r || r.quality < 0.45 || Math.hypot(r.cx - half, r.cy - half) > (wide ? 0.4 : 0.25) * rf * q || r.r < (wide ? 0.68 : 0.8) * rf * q || r.r > (wide ? 1.65 : 1.25) * rf * q) return c;
     const W = v => v / q / k;
     return { ...c, cx: (sx + r.cx / q) / k, cy: (sy + r.cy / q) / k, r: W(r.r), pts: r.pts.map(p => ({ x: (sx + p.x / q) / k, y: (sy + p.y / q) / k })), full: true, sphere: { q: r.quality, resid: r.resid, look: lookOf(ch, size, r) } };
   } catch (e) { return c; }
@@ -600,7 +638,16 @@ function findBalls() {
     st.balls = PQD.findBoules(st.D, R() * st.dk, toD(st.jack)).map(b => refineTex({ ...fromD(b), team: null }));
   } else {
     st.jack = sphereRefine(refineFull(st.jack, true), true);
-    st.balls = PQ.findBoules(st.P, R(), st.jack).map(b => sphereRefine(refineFull({ cx: b.cx, cy: b.cy, r: b.r, pts: b.pts, team: null })));
+    // in a tilted photo a ball near the camera looks much bigger than one far away: search three sizes
+    // (a small size only when the photo is known to be tilted: on a level photo it would add small stones)
+    const lvl = st.tilt && Math.hypot(st.tilt.b, st.tilt.g) < 6, raw = [];
+    let tilted = st.tilt && !lvl;
+    if (!st.tilt && !st.demo) { const ln = linesTilt(); tilted = !!(ln && ln.use && ln.deg > 12); }
+    // the usual size first; a ball found again at another size keeps the better of the two outlines
+    (lvl ? [1] : tilted ? [1, 1.4, 0.72] : [1, 1.4]).forEach(k => PQ.findBoules(st.P, R() * k, st.jack).forEach(b => {
+      const o = raw.findIndex(o => Math.hypot(o.cx - b.cx, o.cy - b.cy) < 0.7 * Math.max(o.r, b.r));
+      if (o < 0) raw.push(b); else if ((b.quality || 0) > (raw[o].quality || 0) + 0.08) raw[o] = b; }));
+    st.balls = raw.map(b => sphereRefine(refineFull({ cx: b.cx, cy: b.cy, r: b.r, pts: b.pts, team: null })));
     // ground with some fine detail (sand, worn grass): also boules that only the field detector sees
     PQD.findBoules(st.D, R() * st.dk, toD(st.jack)).map(fromD).filter(b => !st.balls.some(o => Math.hypot(o.cx - b.cx, o.cy - b.cy) < 0.8 * (o.r + b.r)))
       .forEach(b => st.balls.push(refineTex({ ...b, team: null })));
@@ -624,14 +671,22 @@ const D_MIN = 6.2, D_MAX = 8.3, ROUND_MAX = 0.08;
 function lookOk(b) {
   const m = 0.02 * Math.max(st.w, st.h);
   if (b.cx - b.r < -m || b.cy - b.r < -m || b.cx + b.r > st.w + m || b.cy + b.r > st.h + m) return false;
-  const L = b.sphere && b.sphere.look; if (!L) return true;
+  const L = b.sphere && b.sphere.look;
+  // on smooth ground every real ball's outline fits the sphere model; an object whose outline does not is not a ball
+  if (!L) return st.rough || !!b.metal;
   if (L.spread < 25 && L.hilite < 40) return false;                                                   // plain floor
+  if (L.sat > 120 && L.hue !== null && !(L.hue >= 5 && L.hue <= 32)) return false;                     // strong colour that is not rust (paint, cloth, toys)
   if (L.hue !== null && L.hue <= 25 && L.sat > 50 && L.sat < 170 && L.tex < 12 && L.hilite < 110) return false;   // skin
   if (L.sat > 80 && L.hilite < 80 && L.tex < 22) return false;                                         // coloured plastic
   return true;
 }
 function dropNonBoules() {
   let dropped = 0;
+  // first by look alone (works whatever the camera model says): not like a boule, or an outline much less clean than
+  // the other balls' (on smooth ground a real ball's outline fits a sphere about as well as the others do)
+  const qs = st.balls.filter(b => b.sphere).map(b => b.sphere.q).sort((a, b) => a - b), qMed = qs.length >= 3 ? qs[qs.length >> 1] : 0;
+  const keep = b => b.manual || b.tapped || (lookOk(b) && !(qMed && b.sphere && b.sphere.q < 0.6 * qMed));
+  const n0 = st.balls.length; if (st.balls.some(keep)) st.balls = st.balls.filter(keep); dropped += n0 - st.balls.length;
   for (let it = 0; it < 3 && st.balls.length; it++) {
     const m = measure(); if (!m || m.tiltSrc === 'direct' || !m.balls.length) break;
     const bad = new Set();
@@ -782,6 +837,13 @@ function finishMeasure(m, o, f) {
   m.balls.forEach((b, i) => { const sb = st.balls[i]; if (b.outlier && sb && (sb.metal || sb.tapped || sb.manual) && 2 * b.r >= 5 && 2 * b.r <= 10.5) { b.outlier = false; sb.outlier = false; b.rSeen = b.r; b.r = o.Db / 2; b.edge = b.edgeRaw = b.centre - b.r - m.J.r; b.sizeOff = true; } });
   m.toCentre = o.toCentre;
   if (o.toCentre) m.balls.forEach(b => { b.edge += m.J.r; b.edgeRaw += m.J.r; });
+  // The ± also holds what does not change from one try to the next: how well the size of the balls is known (checked
+  // against a tape: 0.3 %, measured round with a tape: 0.6 %, only the default size: 1.5 %) and the edge of each ball,
+  // found to about 0.4 pixel of the full photo.
+  const src = st.src || st.work, kf = (src.width || src.videoWidth || st.w) / st.w;
+  const sizeRel = calK() !== 1 ? 0.003 : store.get('pq-Cb', null) ? 0.006 : 0.015;
+  m.balls.forEach((b, i) => { const sb = st.balls[i], rpx = sb ? sb.r * kf : 30, rel = Math.hypot(sizeRel, 0.4 / Math.max(5, rpx)); b.uncRand = b.unc; b.unc = Math.hypot(b.unc, b.edge * rel); });
+  m.uncMax = Math.max(0, ...m.balls.filter(b => !b.outlier).map(b => b.unc)); m.sizeRel = sizeRel;
   m.f = f; m.sorted = m.balls.filter(b => !b.outlier).sort((a, b) => a.edge - b.edge); m.sorted.forEach((b, k) => b.rank = k + 1);
   return m;
 }
@@ -910,7 +972,27 @@ function trialsUpdate() {
   $('trialNote').innerHTML = T.length < 3 ? `ถ่ายแล้ว ${T.length} ภาพ ควรครบ 3 ภาพ` : sure ? `<span class="okc">ตัดสินได้: ทีม ${mean > 0 ? 'A' : 'B'} ใกล้กว่า</span> ใกล้กว่าทุกภาพและผลต่างเฉลี่ยเกินเกณฑ์` : '<span class="warn">ยังตัดสินไม่ได้ ให้ใช้ตลับเมตร</span>';
 }
 const mat = (rows, bar) => `<div class="mat" style="grid-template-columns:repeat(${rows[0].length},auto)">${rows.map(r => r.map((v, k) => `<span class="${bar && k === r.length - 1 ? 'b1' : ''}">${typeof v === 'number' ? (Math.abs(v) >= 1e4 ? v.toExponential(3) : f2(v)) : v}</span>`).join('')).join('')}</div>`;
-function calcHTML() {
+function calcHTML() { return M ? factsHTML() + calcHTML0() + tapeHTML() : calcHTML0(); }
+// what the measurement was made from: which picture, its size, the lens, the tilt, the ball sizes
+function factsHTML() {
+  const o = opt(), src = st.src || st.work, W = src.width || src.videoWidth || st.w, H = src.height || src.videoHeight || st.h;
+  const kind = { photo: 'ภาพถ่ายเต็มความละเอียดจากกล้องในแอป', frame: 'ภาพจากกล้องสด (โทรศัพท์นี้ถ่ายภาพเต็มให้ไม่ได้)', gallery: 'ภาพจากคลังภาพ', demo: 'ภาพจำลอง' }[st.kind] || 'ภาพ';
+  const tsrc = { sensor: 'เซนเซอร์ตอนถ่าย', lines: 'เส้นตรงบนพื้น', texture: 'ลายพื้น', size: 'ขนาดลูก', direct: 'ไม่ได้แก้ (ลูกน้อยกว่า 3 ลูก)' }[M.tiltSrc] || M.tiltSrc;
+  return `<div class="cap">ข้อมูลของภาพนี้</div><div class="group plain"><div class="calcbox">
+      <p class="s">${kind} · ${W} × ${H} พิกเซล</p>
+      <p class="s">f ÷ ด้านยาวภาพ = ${(st.frImg || o.fr).toFixed(3)} (${st.frImg ? 'จากข้อมูลเลนส์ในไฟล์ภาพ' : 'ค่าในหน้าตั้งค่า'})</p>
+      <p class="s">ความเอียง ${(M.tiltDeg || 0).toFixed(1)}° จาก${tsrc} · ความสูงกล้อง ${(M.H || 0).toFixed(1)} cm</p>
+      <p class="s">ลูกเปตอง ${o.Dset.toFixed(2)} cm · ลูกเป้า ${(+$('Dj').value || 3).toFixed(2)} cm${calK() !== 1 ? ` · ตัวปรับเทียบ ${calK().toFixed(4)}` : ''}</p>
+      <p class="s">ขอบลูก (รัศมีในภาพเต็ม): ${st.balls.map(b => (b.r * W / st.w).toFixed(1)).join(', ')} พิกเซล</p></div></div>`;
+}
+// check against a tape measure: type the real distance of one or more balls; the factor that makes them right is kept
+function tapeHTML() {
+  const rows = M.sorted.slice(0, 6).map(b => `<label class="row"><span class="t">ลูก ${b.rank} · แอปวัดได้ ${f2(b.edge)} cm</span><input type="number" class="tapeIn" data-i="${b.idx}" step="0.1" inputmode="decimal" placeholder="จริง"><span class="unit">cm</span></label>`).join('');
+  return `<div class="cap">ปรับเทียบกับตลับเมตร</div><div class="group plain">${rows}
+      <div class="calcbox"><p class="s">วัดระยะจริงด้วยตลับเมตรแบบเดียวกับที่แอปวัด (${M.toCentre ? 'ผิวลูกถึงจุดกึ่งกลางลูกเป้า' : 'ผิวลูกถึงผิวลูกเป้า'}) ใส่อย่างน้อย 1 ลูกแล้วกดปรับเทียบ แอปจะคูณทุกระยะด้วยตัวปรับเทียบที่ได้ ควรปรับเทียบที่ความสูงที่ใช้ถ่ายจริง และปรับใหม่เมื่อเปลี่ยนลูกหรือโทรศัพท์</p>
+      <p class="s"><button class="cta" id="tapeGo" style="margin:6px 0 0">ปรับเทียบ</button> <button class="cta2" id="tapeReset" style="margin:6px 0 0">ล้างตัวปรับเทียบ (${calK().toFixed(4)})</button></p></div></div>`;
+}
+function calcHTML0() {
   if (!M) return '<p class="foot">ยังไม่มีข้อมูล</p>';
   const o = opt(), J = st.jack, show = st.mode === 'pair' && st.sel.length === 2 ? st.sel.map(i => M.balls[i]) : M.sorted.slice(0, 2);
   return `<div class="cap">1 · วงกลมของลูกเป้าจากจุดบนขอบ</div><div class="group plain"><div class="calcbox">
@@ -930,8 +1012,8 @@ ${M.tiltSrc === 'direct' ? `    <div class="cap">2 · ตำแหน่ง 3 �
       ${M.tiltSrc === 'lines' ? `<p class="s">ภาพจากคลังภาพไม่มีค่าความเอียงจากเซนเซอร์ แอปจึงหาเส้นตรงบนพื้น (ร่องกระเบื้อง ขอบแผ่นไม้) ได้ ${M.tex.segs} เส้น เส้นที่ขนานกันบนพื้นจริงจะไปพบกันที่จุดหนึ่งในภาพที่ถ่ายเอียง แอปลองเวกเตอร์ทิศลง n หลายค่า แล้วแปลงเส้นทุกเส้นกลับไปบนพื้น ค่า n ที่ทำให้เส้นบนพื้นเรียงเป็นตารางสี่เหลี่ยมมุมฉากคือทิศของพื้น</p><p class="eq">n = (${f4(M.n[0])}, ${f4(M.n[1])}, ${f4(M.n[2])}) · มุมเอียง = cos⁻¹(n_z) = ${M.tiltDeg.toFixed(1)}°</p>` : ''}
       ${M.tiltSrc === 'texture' ? `<p class="s">ภาพจากคลังภาพไม่มีค่าความเอียงจากเซนเซอร์ แอปจึงหาความเอียงจากลายพื้น (กรวด ทราย ดิน) ซึ่งมองจากด้านบนจะเหมือนกันทุกทิศ ภาพที่ถ่ายเฉียงจะเห็นลายพื้นถูกบีบตามแนวที่เอียง และถูกบีบมากขึ้นทางด้านที่ไกลกล้อง แอปแบ่งพื้นเป็น ${M.tex.tiles} ช่อง หาสเปกตรัมกำลังของลายในแต่ละช่อง แล้วลองเวกเตอร์ทิศลง n หลายค่า ค่าที่ทำให้ลายทุกช่องกลับเป็นวงกลมเมื่อแปลงกลับไปบนพื้นคือทิศของพื้น</p><p class="eq">n = (${f4(M.n[0])}, ${f4(M.n[1])}, ${f4(M.n[2])}) · มุมเอียง = cos⁻¹(n_z) = ${M.tiltDeg.toFixed(1)}°</p>` : ''}
       <p class="eq">f = ${st.frImg ? st.frImg.toFixed(3) : o.fr} × ${Math.max(st.w, st.h)} = ${f1(M.f)} พิกเซล${st.frImg ? ' (จากข้อมูลกล้องในไฟล์)' : ''}</p><p class="eq">${M.tiltDeg > 0.05 ? 'H = (f × D ÷ d) × cos φ + D ÷ 2' : 'H = f × D ÷ d + D ÷ 2'}</p>${M.tiltDeg > 0.05 ? `<p class="s">กล้องเอียง ${M.tiltDeg.toFixed(1)}° (${M.tiltSrc === 'sensor' ? 'จากเซนเซอร์' : 'ประมาณจากขนาดลูก'}) φ คือมุมระหว่างเส้นจากเลนส์ถึงลูกกับแนวดิ่ง ลูกแต่ละลูกมี φ ไม่เท่ากัน</p>` : ''}
-      <table><tr><th>ลูก</th><th>d (px)</th><th>D (cm)</th><th>H (cm)</th></tr><tr><td>ลูกเป้า</td><td>${f2(2 * J.r)}</td><td>${o.Dj}</td><td>${f1(M.Hs[0])}</td></tr>
-      ${st.balls.map((b, i) => i).sort((i, k) => (M.balls[i].rank || 99) - (M.balls[k].rank || 99)).map(i => `<tr><td>${M.balls[i].rank || '?'}</td><td>${f2(2 * st.balls[i].r)}</td><td>${o.Db}</td><td>${f1(M.Hs[i + 1])}</td></tr>`).join('')}</table>
+      <table><tr><th>ลูก</th><th>d (px)</th><th>D (cm)</th><th>H (cm)</th></tr><tr><td>ลูกเป้า</td><td>${f2(2 * J.r)}</td><td>${f2(o.Dj)}</td><td>${f1(M.Hs[0])}</td></tr>
+      ${st.balls.map((b, i) => i).sort((i, k) => (M.balls[i].rank || 99) - (M.balls[k].rank || 99)).map(i => `<tr><td>${M.balls[i].rank || '?'}</td><td>${f2(2 * st.balls[i].r)}</td><td>${f2(o.Db)}</td><td>${f1(M.Hs[i + 1])}</td></tr>`).join('')}</table>
       <p class="eq">มัธยฐาน H = ${f1(M.H)} cm</p></div></div>
     <div class="cap">3 · ตำแหน่งจริงบนพื้น</div><div class="group plain"><div class="calcbox">
       ${M.tiltDeg > 0.05 ? '<p class="s">กล้องเอียง จึงหมุนเส้นจากเลนส์ถึงลูกแต่ละลูกให้ตั้งฉากกับพื้นก่อน แล้วหาจุดที่เส้นนั้นอยู่สูงจากพื้นเท่ากับรัศมีของลูก</p>' : '<p class="eq">X = (u − u₀)(H − r) ÷ f , Y = (v − v₀)(H − r) ÷ f</p>'}
@@ -1103,7 +1185,7 @@ const unfreeze = () => { st.ground = null; st.balls.forEach(b => { b.fix = null;
 ['Db', 'Dj', 'tol', 'fr'].forEach(id => $(id).addEventListener('input', () => { store.set('pq-' + id, $(id).value); if (id !== 'tol') unfreeze(); if (st.jack) update(); }));
 // circumference measured with a tape or a string around the middle of the ball: diameter = circumference / π (a tape reads
 // the circumference to about 1 mm, so the diameter to about 0.3 mm, without a vernier)
-[['Cb', 'Db'], ['Cj', 'Dj']].forEach(([c, d]) => $(c).addEventListener('change', () => { const C = +$(c).value; if (!(C > 0)) return; $(d).value = (C / Math.PI).toFixed(2); $(d).dispatchEvent(new Event('input')); }));
+[['Cb', 'Db'], ['Cj', 'Dj']].forEach(([c, d]) => $(c).addEventListener('change', () => { const C = +$(c).value; if (!(C > 0)) return; store.set('pq-' + c, C); $(d).value = (C / Math.PI).toFixed(2); $(d).dispatchEvent(new Event('input')); }));
 $('autoTilt').addEventListener('change', () => { store.set('pq-autoTilt', $('autoTilt').checked); unfreeze(); if (st.jack) update(); });
 $('toCentre').addEventListener('change', () => { store.set('pq-toCentre', $('toCentre').checked); if (st.jack) update(); });
 
@@ -1193,6 +1275,19 @@ function closeCam() { if (stream) stream.getTracks().forEach(t => t.stop()); str
 // exactly) and its EXIF says the lens's focal length, so f is known instead of guessed. If the phone cannot do that,
 // or the photo does not come the same way up as the live view, a frame of the live view is used as before.
 let snapping = false;
+// which turn (0, 90, 180, 270°) makes the photo look like the live frame, by the correlation of small grey copies of the
+// middle of each (the photo may show a little more around the edges); null if none matches clearly
+function matchTurn(im, frame) {
+  const fw = frame.width, fh = frame.height, th = 64, tw = Math.max(8, Math.round(th * fw / fh)), W = im.naturalWidth || im.width, H = im.naturalHeight || im.height;
+  const grey = draw => { const c = document.createElement('canvas'); c.width = tw; c.height = th; const g = c.getContext('2d', { willReadFrequently: true }); draw(g); const d = g.getImageData(0, 0, tw, th).data, a = new Float32Array(tw * th);
+    let m = 0; for (let i = 0; i < a.length; i++) { a[i] = 0.3 * d[4 * i] + 0.59 * d[4 * i + 1] + 0.11 * d[4 * i + 2]; m += a[i]; } m /= a.length; let v = 0; for (let i = 0; i < a.length; i++) { a[i] -= m; v += a[i] * a[i]; } const sd = Math.sqrt(v) || 1; for (let i = 0; i < a.length; i++) a[i] /= sd; return a; };
+  const F = grey(g => g.drawImage(frame, 0, 0, tw, th));
+  const score = rot => { const rw = rot % 180 ? H : W, rh = rot % 180 ? W : H, cw = rw / rh > fw / fh ? rh * fw / fh : rw;
+    const P = grey(g => { g.translate(tw / 2, th / 2); g.scale(tw / cw, tw / cw); g.rotate(rot * Math.PI / 180); g.drawImage(im, -W / 2, -H / 2); });
+    let c = 0; for (let i = 0; i < F.length; i++) c += F[i] * P[i]; return c; };
+  const sc = [0, 90, 180, 270].map(r => ({ r, c: score(r) })).sort((a, b) => b.c - a.c);
+  return sc[0].c > 0.45 && sc[0].c > sc[1].c + 0.1 ? sc[0].r : null;
+}
 async function snap(avg) {
   const v = $('video'); if (!v.videoWidth || snapping) return; snapping = true;
   const av = avg && typeof avg.b === 'number' ? avg : null;
@@ -1207,19 +1302,27 @@ async function snap(avg) {
       const f35 = exifF35(await blob.slice(0, 262144).arrayBuffer());
       const im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(blob); });
       const W = im.naturalWidth, H = im.naturalHeight;
-      // the same way up as the live view, and much sharper than it; otherwise keep the frame
-      if ((W > H) === (frame.width > frame.height) && Math.max(W, H) > Math.max(frame.width, frame.height) * 1.2) {
-        img = im; if (f35) img.fr = f35 / 43.27 * Math.hypot(W, H) / Math.max(W, H);
+      // much sharper than the live view, and turned the same way up as it (some phones give the photo in the sensor's
+      // own orientation): small copies of the photo, turned 0, 90, 180 and 270°, are compared with the live frame
+      if (Math.max(W, H) > Math.max(frame.width, frame.height) * 1.2) {
+        const rot = matchTurn(im, frame);
+        if (rot !== null) {
+          let pic = im;
+          if (rot) { const c = document.createElement('canvas'); c.width = rot % 180 ? H : W; c.height = rot % 180 ? W : H; const g = c.getContext('2d'); g.translate(c.width / 2, c.height / 2); g.rotate(rot * Math.PI / 180); g.drawImage(im, -W / 2, -H / 2); pic = c; }
+          img = pic; if (f35) img.fr = f35 / 43.27 * Math.hypot(W, H) / Math.max(W, H);
+        }
       }
     }
   } catch (e) { img = null; }
-  const pic = img || frame; pic.tilt = tl;
+  const pic = img || frame; pic.tilt = tl; pic.kind = img ? 'photo' : 'frame';
   snapping = false; closeCam(); aimHint = true; setImage(pic, null);
 }
 const scrAngle = () => (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (typeof window.orientation === 'number' ? window.orientation : 0);
 // the photo is taken only after the phone has stayed level and still for HOLD ms: a frame grabbed while the hand is still
 // swinging towards level comes from a moment when the phone was still tilted (the picture on screen lags the sensor)
-const OKDEG = 1.2, STILL = 5, WARM = 600, HOLD = 1000, DRIFT = 0.6;   // degrees, degrees per second, ms, ms, degrees
+// The tilt is measured by the sensor and corrected in the calculation, so the phone only needs to be roughly level:
+// it locks as soon as it is within OKDEG of level and steady for HOLD, then vibrates and takes the photo by itself.
+const OKDEG = 3, STILL = 12, WARM = 500, HOLD = 600, DRIFT = 1.5;   // degrees, degrees per second, ms, ms, degrees
 let hold = null, bub = null;
 // colour of the tilt disc: red when far from level, through orange and yellow-green, to green when level
 const discCol = a => { const x = Math.max(0, Math.min(1, (a - OKDEG) / (5 - OKDEG))), h = a < OKDEG ? 120 : 120 * (1 - Math.pow(x, 0.6)), sat = h > 45 && h < 100 ? 62 : 80; return { h, sat }; };
@@ -1264,12 +1367,14 @@ function loop() {
     lctx.strokeStyle = prog > 0 ? `hsl(122,${70 + 25 * prog}%,${36 + 10 * prog}%)` : `hsl(${h},${sat}%,38%)`;
     lctx.lineWidth = 2 + 1.5 * prog; lctx.stroke();
   }
+  $('snap').style.visibility = has || now - camStart < 1500 ? 'hidden' : 'visible'; $('autoSnap').style.visibility = 'hidden';
   const t = $('lvlTxt');
   if (!has) t.textContent = now - camStart > 1500 ? 'เครื่องนี้ไม่มีเซนเซอร์วัดระดับ (เช่น คอมพิวเตอร์) เล็งลูกเป้าให้อยู่กลางเป้าแล้วกดปุ่มถ่าย' : 'เล็งไปที่ลูกเป้า จากนั้นถือโทรศัพท์ในแนวราบเพื่อให้ระบบเริ่มตรวจจับ';
-  else t.textContent = !auto && ok ? 'ได้ระดับแล้ว กดปุ่มถ่ายได้เลย' : 'เล็งไปที่ลูกเป้า จากนั้นถือโทรศัพท์ในแนวราบเพื่อให้ระบบเริ่มตรวจจับ';
+  else t.textContent = hold ? 'ถือนิ่งไว้…' : 'เล็งลูกเป้าไว้กลางเป้า แล้วถือโทรศัพท์ให้ขนานกับพื้น แอปจะถ่ายเองเมื่อได้ระดับ';
   // level and still for the whole of HOLD: take the frame now, with the tilt averaged over the last 0.3 s
   if (hold && prog >= 1 && auto && $('zeroSheet').hidden) {
     const last = hold.s.filter(x => now - x[0] <= 300), k = last.length || 1;
+    try { navigator.vibrate && navigator.vibrate(45); } catch (e) {}
     return snap({ b: last.reduce((u, x) => u + x[1], 0) / k, g: last.reduce((u, x) => u + x[2], 0) / k });
   }
   raf = requestAnimationFrame(loop);
@@ -1284,6 +1389,15 @@ $('zeroSet').onclick = () => {
 };
 $('zeroReset').onclick = () => { zero = { b: 0, g: 0 }; try { localStorage.removeItem('pq_zero'); } catch (e) {} $('zeroSheet').hidden = true; };
 $('goShoot').onclick = startShoot; $('goShoot2').onclick = startShoot; $('goShoot3').onclick = startShoot; $('goShoot4').onclick = startShoot;
+$('calc').addEventListener('click', e => {
+  if (e.target.id === 'tapeGo') {
+    const r = [...document.querySelectorAll('.tapeIn')].map(x => ({ t: +x.value, b: M && M.balls[+x.dataset.i] })).filter(x => x.t > 0 && x.b && x.b.edge > 0).map(x => x.t / x.b.edge).sort((a, b) => a - b);
+    if (!r.length) { alert('ใส่ระยะจริงอย่างน้อย 1 ลูก'); return; }
+    const k = calK() * r[r.length >> 1];
+    if (!(k > 0.8 && k < 1.25)) { alert('ระยะที่ใส่ต่างจากที่แอปวัดมากเกินไป ตรวจว่าวัดถูกลูกและวัดแบบเดียวกัน'); return; }
+    store.set('pq-k', k); unfreeze(); update(); $('calc').innerHTML = calcHTML();
+  } else if (e.target.id === 'tapeReset') { store.set('pq-k', 1); unfreeze(); update(); $('calc').innerHTML = calcHTML(); }
+});
 $('camClose').onclick = closeCam; $('snap').onclick = () => snap();
 $('autoSnap').onclick = () => { auto = !auto; $('autoSnap').setAttribute('aria-pressed', auto); };
 $('shootFile').onchange = e => { loadFile(e.target.files[0]); e.target.value = ''; };

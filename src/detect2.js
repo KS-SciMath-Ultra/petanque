@@ -163,16 +163,22 @@ const PQD = (() => {
   }
   function findJack(D, opt) {
     const aim = opt && opt.aim, diag = Math.hypot(D.w, D.h);
-    let best = null, bs = 0; const cands = [];
+    let best = null, bs = 0; const cands = [], rMin = 0.005 * Math.max(D.w, D.h);
     for (const thr of [110, 80, 58]) {
-      for (const b of blobs(D, i => D.C[i] > thr && D.V[i] > 90, 0, 0, D.w, D.h)) { const s = jackScore(b, D, D.w / 2, D.h / 2, (aim ? 0.2 : 0.5) * diag); if (s >= 0.02) cands.push({ b, s }); if (s > bs) { bs = s; best = b; } }
+      const here = [];
+      for (const b of blobs(D, i => D.C[i] > thr && D.V[i] > 90, 0, 0, D.w, D.h)) { const s = jackScore(b, D, D.w / 2, D.h / 2, (aim ? 0.2 : 0.32) * diag); if (s >= 0.02 && Math.sqrt(b.area / Math.PI) >= rMin) here.push({ b, s, thr }); if (s > bs) { bs = s; best = b; } }
+      // the best few patches at each level of colour (a jack is painted or bright wood, a pale one shows only at the lower levels)
+      here.sort((a, b) => b.s - a.s); cands.push(...here.slice(0, 4));
       if (best && bs > 0.04 && !(opt && opt.all)) break;
     }
     // every candidate, best first (the app checks each one's outline and keeps the one that is really a small ball)
     if (opt && opt.all) {
       const out = [];
-      cands.sort((a, b) => b.s - a.s).forEach(({ b, s }) => { if (out.length >= 5 || out.some(o => Math.hypot(o.cx - b.cx, o.cy - b.cy) < 2 * o.r)) return;
-        const c = colourOutline(D, b.cx, b.cy, Math.sqrt(b.area / Math.PI)); if (c) out.push({ cx: c.cx, cy: c.cy, r: c.r, pts: c.pts, auto: true, score: s }); });
+      // the same patch found at a lower level of colour is fuller (its pale rim is included): keep the fuller one
+      const pick = [];
+      cands.forEach(x => { const o = pick.find(p => Math.hypot(p.b.cx - x.b.cx, p.b.cy - x.b.cy) < 2 * Math.sqrt(p.b.area / Math.PI)); if (!o) pick.push(x); else if (x.b.area > o.b.area && x.b.area < 3 * o.b.area && x.s > 0.6 * o.s) { o.b = x.b; o.s = Math.max(o.s, x.s); } });
+      pick.forEach(({ b, s }) => { if (out.length >= 9) return;
+        const c = colourOutline(D, b.cx, b.cy, Math.sqrt(b.area / Math.PI)) || { cx: b.cx, cy: b.cy, r: Math.sqrt(b.area / Math.PI), pts: null }; out.push({ cx: c.cx, cy: c.cy, r: c.r, pts: c.pts, auto: true, score: s }); });
       return out;
     }
     if (!best || bs < 0.04) return null;
@@ -188,8 +194,9 @@ const PQD = (() => {
       const s = jackScore(b, D, x, y, re * 3 + 6); if (s > bs) { bs = s; best = b; }
     }
     if (!best || bs < 0.02) return null;
-    const c = colourOutline(D, best.cx, best.cy, Math.sqrt(best.area / Math.PI));
-    return c && Math.hypot(c.cx - x, c.cy - y) < c.r * 2.5 + 4 ? { cx: c.cx, cy: c.cy, r: c.r, pts: c.pts } : null;
+    // the outline from the colour edge; if that fails (a soft or shadowed edge), the patch itself (refined later)
+    const c = colourOutline(D, best.cx, best.cy, Math.sqrt(best.area / Math.PI)) || { cx: best.cx, cy: best.cy, r: Math.sqrt(best.area / Math.PI), pts: null };
+    return Math.hypot(c.cx - x, c.cy - y) < c.r * 2.5 + 4 ? { cx: c.cx, cy: c.cy, r: c.r, pts: c.pts } : null;
   }
 
   // ---------- boules ----------
@@ -808,7 +815,7 @@ const PQD = (() => {
     //    scratches and dark patches inside a ball add little, and an outline must hold all round the ball to win: the
     //    edge of a shadow, or a light patch inside the ball, only holds over part of it.
     if (o.hough !== false) {
-      const NA = 72, r0 = start.r, rLo = 0.62 * r0, rHi = 1.42 * r0, dr = Math.max(0.5, r0 / 160), NRr = Math.ceil((rHi - rLo) / dr) + 1;
+      const NA = 72, r0 = start.r, rLo = Math.min(0.62, (o.kLo || 0.75) - 0.13) * r0, rHi = Math.max(1.42, (o.kHi || 1.3) + 0.12 + (o.kHi > 1.4 ? 0.3 : 0)) * r0, dr = Math.max(0.5, r0 / 160), NRr = Math.ceil((rHi - rLo) / dr) + 1;
       const wd = Math.max(2, 0.06 * r0), ns = Math.max(3, Math.round(wd / 0.75)), prof = new Float32Array(NA * NRr);
       for (let a = 0; a < NA; a++) {
         const t = 2 * Math.PI * a / NA, ux = Math.cos(t), uy = Math.sin(t);
@@ -828,7 +835,8 @@ const PQD = (() => {
         return S;
       };
       let best = { ...P, S: support(P) };
-      for (let dx = -0.16; dx <= 0.1601; dx += 0.04) for (let dy = -0.16; dy <= 0.1601; dy += 0.04) for (let ks = 0.75; ks <= 1.3001; ks *= 1.04) {
+      const kLo = o.kLo || 0.75, kHi = o.kHi || 1.3, dd = kHi > 1.4 ? 0.3 : 0.16;
+      for (let dx = -dd; dx <= dd + 1e-4; dx += 0.04) for (let dy = -dd; dy <= dd + 1e-4; dy += 0.04) for (let ks = kLo; ks <= kHi + 1e-4; ks *= 1.04) {
         const Q = { ax: P.ax + dx * r0, ay: P.ay + dy * r0, al: Math.atan(Math.tan(P.al) * ks) }, S = support(Q); if (S > best.S) best = { ...Q, S };
       }
       for (let rep = 0; rep < 2; rep++) { const st = rep ? 0.006 : 0.015, B0 = best;
