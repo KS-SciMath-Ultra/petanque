@@ -1,0 +1,42 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/apk.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build the APK (signed with a test key made on this runner)
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle -p android assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+      - name: Put the APK on the website
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk PetanqueVision.apk
+          git rm -q --ignore-unmatch apk-build-log.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add PetanqueVision.apk
+          git commit -m "สร้าง PetanqueVision.apk อัตโนมัติ" || echo "no change"
+          git push
+      - name: Save the build log when the build fails
+        if: failure()
+        run: |
+          tail -c 60000 build.log > apk-build-log.txt || echo "no log" > apk-build-log.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apk-build-log.txt
+          git commit -m "บันทึกข้อผิดพลาดการสร้าง APK" && git push
