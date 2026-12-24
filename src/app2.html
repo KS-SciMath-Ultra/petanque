@@ -50,7 +50,60 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/></symbol>
   <symbol id="i-calc" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -14"/><path d="M8 8a1 1 0 0 1 1 -1h6a1 1 0 0 1 1 1v1a1 1 0 0 1 -1 1h-6a1 1 0 0 1 -1 -1l0 -1"/><path d="M8 14l0 .01"/><path d="M12 14l0 .01"/><path d="M16 14l0 .01"/><path d="M8 17l0 .01"/><path d="M12 17l0 .01"/><path d="M16 17l0 .01"/></symbol>
   <symbol id="i-save" viewBox="0 0 24 24"><path d="M6 4h10l4 4v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2"/><path d="M10 14a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M14 4l0 4l-6 0l0 -4"/></symbol>
-  <symbol id="logo" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#0b2545"/><circle cx="26" cy="37" r="15" fill="#dbe2e9"/><path d="M12.6 32.2c7.4-4.3 19.4-4.3 26.8 0M12.6 41.8c7.4 4.3 19.4 4.3 26.8 0" stroke="#8796a6" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M38.5 24.5l7-7" stroke="#2dd4bf" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="0.1 4.4"/><circle cx="49.5" cy="14.5" r="5.5" fill="#facc15"/></symbol>
+  <symbol id="logo" viewBox="0 0 64 64"><defs>
+    <radialGradient id="lgSteel" cx="0.36" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.16" stop-color="#e6eaef"/>
+      <stop offset="0.52" stop-color="#a3aebb"/>
+      <stop offset="0.84" stop-color="#5e6a78"/>
+      <stop offset="1" stop-color="#36414e"/>
+    </radialGradient>
+    <radialGradient id="lgJack" cx="0.35" cy="0.3" r="0.8"><stop offset="0" stop-color="#fff5c2"/><stop offset="0.45" stop-color="#facc15"/><stop offset="1" stop-color="#b07d06"/></radialGradient>
+    <clipPath id="lgClip"><circle cx="29" cy="35" r="15.5"/></clipPath>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#0b2545"/>
+  <g stroke="#2dd4bf" stroke-width="0.8" fill="none" stroke-linecap="round">
+    <circle cx="29" cy="35" r="21.8"/>
+    <path d="M29 9.8v7M29 53v7M3.8 35h7M47 35h7"/>
+    <path d="M29 33.2v3.6M27.2 35h3.6" stroke-width="0.55" opacity="0.9"/>
+  </g>
+  <circle cx="29" cy="35" r="15.5" fill="url(#lgSteel)"/>
+  <g clip-path="url(#lgClip)" fill="none" stroke-linecap="round">
+    <path d="M13.4 34.6 A15.6 5.0 -6 0 0 44.6 31.3" stroke="#28323d" stroke-width="0.6"/>
+    <path d="M13.5 35.5 A15.6 5.0 -6 0 0 44.6 32.2" stroke="#ffffff" stroke-width="0.35" opacity="0.75"/>
+    <path d="M30.6 19.6 A4.6 15.5 -6 0 1 31.6 50.5" stroke="#28323d" stroke-width="0.6"/>
+    <path d="M31.5 19.6 A4.6 15.5 -6 0 1 32.5 50.5" stroke="#ffffff" stroke-width="0.35" opacity="0.75"/>
+  </g>
+  <circle cx="29" cy="35" r="15.4" fill="none" stroke="#1c2631" stroke-width="0.4" opacity="0.7"/>
+  <circle cx="51.6" cy="12.4" r="4.4" fill="url(#lgJack)"/>
+</symbol>
+<symbol id="logoArt" viewBox="2 7 56 56"><defs>
+    <radialGradient id="laSteel" cx="0.36" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.16" stop-color="#e6eaef"/>
+      <stop offset="0.52" stop-color="#a3aebb"/>
+      <stop offset="0.84" stop-color="#5e6a78"/>
+      <stop offset="1" stop-color="#36414e"/>
+    </radialGradient>
+    <radialGradient id="laJack" cx="0.35" cy="0.3" r="0.8"><stop offset="0" stop-color="#fff5c2"/><stop offset="0.45" stop-color="#facc15"/><stop offset="1" stop-color="#b07d06"/></radialGradient>
+    <clipPath id="laClip"><circle cx="29" cy="35" r="15.5"/></clipPath>
+  </defs>
+  
+  <g stroke="#2dd4bf" stroke-width="0.8" fill="none" stroke-linecap="round">
+    <circle cx="29" cy="35" r="21.8"/>
+    <path d="M29 9.8v7M29 53v7M3.8 35h7M47 35h7"/>
+    <path d="M29 33.2v3.6M27.2 35h3.6" stroke-width="0.55" opacity="0.9"/>
+  </g>
+  <circle cx="29" cy="35" r="15.5" fill="url(#laSteel)"/>
+  <g clip-path="url(#laClip)" fill="none" stroke-linecap="round">
+    <path d="M13.4 34.6 A15.6 5.0 -6 0 0 44.6 31.3" stroke="#28323d" stroke-width="0.6"/>
+    <path d="M13.5 35.5 A15.6 5.0 -6 0 0 44.6 32.2" stroke="#ffffff" stroke-width="0.35" opacity="0.75"/>
+    <path d="M30.6 19.6 A4.6 15.5 -6 0 1 31.6 50.5" stroke="#28323d" stroke-width="0.6"/>
+    <path d="M31.5 19.6 A4.6 15.5 -6 0 1 32.5 50.5" stroke="#ffffff" stroke-width="0.35" opacity="0.75"/>
+  </g>
+  <circle cx="29" cy="35" r="15.4" fill="none" stroke="#1c2631" stroke-width="0.4" opacity="0.7"/>
+  <circle cx="51.6" cy="12.4" r="4.4" fill="url(#laJack)"/>
+</symbol>
 </svg>
 
 <style>
@@ -90,7 +143,9 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
 .appbar b{display:block;font:600 21px/1.15 var(--disp);letter-spacing:.3px}
 .appbar small{display:block;font-size:13px;opacity:.72;margin-top:2px}
 .heroCard{margin:-40px 16px 0;background:var(--card);border:1px solid var(--sep);border-radius:20px;box-shadow:0 8px 28px #0b254524;padding:20px 18px 18px;position:relative}
-.heroCard h2{font:600 23px/1.3 var(--disp);margin:0 0 4px}
+.heroArt{position:absolute;right:14px;top:14px;width:84px;height:84px}
+.heroCard h2{font:600 23px/1.3 var(--disp);margin:0 0 4px;padding-right:88px}
+.heroCard > p{padding-right:76px}
 .heroCard p{margin:0 0 16px;color:var(--sub);font-size:15px}
 .cta{display:flex;align-items:center;justify-content:center;gap:10px;min-height:54px;border-radius:14px;width:100%;font:500 17px var(--disp);background:var(--acc);color:#fff;box-shadow:0 4px 12px #0d948840}
 .cta:active{filter:brightness(.92)}
@@ -107,6 +162,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
 </style>
     <header class="appbar"><svg aria-hidden="true"><use href="#logo"/></svg><div><b>Petanque Lens</b><small>วัดระยะลูกเปตองจากภาพถ่าย</small></div></header>
     <div class="heroCard">
+      <svg class="heroArt" aria-hidden="true"><use href="#logoArt"/></svg>
       <h2>ลูกไหนใกล้ลูกเป้าที่สุด</h2>
       <p>ถือโทรศัพท์ขนานกับพื้นเหนือลูกเป้า แอปจะหาลูกทุกลูกและวัดระยะให้</p>
       <button class="cta" id="goShoot3"><svg class="i"><use href="#i-cam"/></svg>ถ่ายภาพวัดระยะ</button>
@@ -236,8 +292,10 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
     <div class="group plain">
       <label class="row"><span class="t">ลูกเปตอง</span><input type="number" id="Db" value="7.4" step="0.05" min="6" max="9" inputmode="decimal"><span class="unit">cm</span></label>
       <label class="row"><span class="t">ลูกเป้า</span><input type="number" id="Dj" value="3.0" step="0.05" min="2" max="4" inputmode="decimal"><span class="unit">cm</span></label>
+      <label class="row"><span class="t">เส้นรอบวงลูกเปตอง<small>แอปหารด้วย π ให้เอง</small></span><input type="number" id="Cb" step="0.1" min="18" max="29" inputmode="decimal" placeholder="—"><span class="unit">cm</span></label>
+      <label class="row"><span class="t">เส้นรอบวงลูกเป้า</span><input type="number" id="Cj" step="0.1" min="6" max="13" inputmode="decimal" placeholder="—"><span class="unit">cm</span></label>
     </div>
-    <p class="foot">วัดเส้นผ่านศูนย์กลางลูกเปตองชุดที่ใช้แข่ง โดยวางลูกระหว่างหนังสือ 2 เล่มแล้ววัดระยะระหว่างหนังสือด้วยไม้บรรทัด แล้วใส่ค่าที่นี่</p>
+    <p class="foot">ขนาดลูกที่ถูกต้องสำคัญที่สุดต่อความแม่นยำ ถ้าขนาดลูกผิด 1% ระยะที่วัดได้จะผิดราว 1% ด้วย วิธีที่ง่ายและแม่นคือพันสายวัดรอบกลางลูกให้แนบสนิท อ่านเส้นรอบวง แล้วใส่ในช่องเส้นรอบวง แอปจะหารด้วย π ให้ (เช่น 23.0 cm → 7.32 cm)</p>
     <div class="cap">การตัดสิน</div>
     <div class="group plain">
       <label class="row"><span class="t">วัดถึงจุดศูนย์กลางลูกเป้า<small>เปิด: ผิวลูกเปตองถึงจุดศูนย์กลางลูกเป้า · ปิด: ผิวลูกเปตองถึงผิวลูกเป้า</small></span><input type="checkbox" id="toCentre" checked class="tog"></label>
@@ -252,7 +310,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
     </div>
     <div class="cap"></div>
     <div class="group plain"><button class="row" id="clearHist"><span class="t" style="color:var(--tb)">ล้างประวัติทั้งหมด</span></button></div>
-    <p class="foot">Petanque Lens เวอร์ชัน 2.2</p>
+    <p class="foot">Petanque Lens เวอร์ชัน 2.3</p>
   </section>
 </div>
 
@@ -386,7 +444,7 @@ function setImage(src, demo, restore) {
   const w = Math.round(src.width * sc), h = Math.round(src.height * sc);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   c.getContext('2d').drawImage(src, 0, 0, w, h);
-  Object.assign(st, { work: c, w, h, jack: null, balls: [], sel: [], tool: st.calib ? 'calib' : null, view: null, trials: restore ? [] : st.trials, ground: null, tex: null, texKey: null, demo: demo ? { ...demo, sc: w / demo.w } : null, src: !restore && src.width > w * 1.05 ? src : null, tilt: src.tilt || (restore && restore.tilt) || (demo && demo.tilt) || null, frImg: src.fr || (restore && restore.frImg) || null });
+  Object.assign(st, { work: c, w, h, jack: null, balls: [], sel: [], tool: st.calib ? 'calib' : null, view: null, trials: restore ? [] : st.trials, ground: null, tex: null, texKey: null, lines: null, lineKey: null, demo: demo ? { ...demo, sc: w / demo.w } : null, src: !restore && src.width > w * 1.05 ? src : null, tilt: src.tilt || (restore && restore.tilt) || (demo && demo.tilt) || null, frImg: src.fr || (restore && restore.frImg) || null });
   show('result'); $('busy').hidden = false; msg = ''; draw();
   setTimeout(() => {
     st.P = PQ.prepare({ w, h, data: c.getContext('2d').getImageData(0, 0, w, h).data });
@@ -411,9 +469,22 @@ const fromD = b => b && { ...b, cx: b.cx / st.dk, cy: b.cy / st.dk, r: b.r / st.
 const toD = b => ({ cx: b.cx * st.dk, cy: b.cy * st.dk, r: b.r * st.dk });
 // is the ground full of fine detail? (median texture over the picture, measured at the scale of a boule)
 function isRough(Rk) { PQD.texture(st.D, Rk || 0.035 * Math.max(st.D.w, st.D.h)); return PQD.textured(st.D) > 1.7; }
+// The jack is a small coloured ball. Every coloured patch that could be one is outlined with the sphere model, and the
+// one that is really round (its outline fits a sphere all round) and plain inside wins; a written number, a red cloth,
+// a toy, a fan's coloured part do not have a sphere's outline.
 function findJackAny(aim) {
   let j = aim ? PQD.jackAt(st.D, st.D.w / 2, st.D.h / 2) : null;
-  if (!j) j = PQD.findJack(st.D, { aim });
+  if (!j) {
+    const cs = PQD.findJack(st.D, { aim, all: true }) || [];
+    // only when it is not clear which patch is the jack (the outline check takes a moment for each)
+    const top = cs.length > 1 && cs[1].score >= 0.6 * cs[0].score ? cs.slice(0, 4) : cs.slice(0, 1);
+    const ranked = top.map(c => {
+      const f = fromD(c), s = st.rough ? f : sphereRefine(f, true), q = s.sphere ? s.sphere.q : 0.3, L = s.sphere && s.sphere.look;
+      const plain = L ? Math.exp(-Math.max(0, L.tex - 25) / 15) : 1;
+      return { sc: c.score * (0.25 + q) * plain, c, f };
+    }).sort((a, b) => b.sc - a.sc);
+    if (ranked.length) j = ranked[0].c;
+  }
   if (j) return { ...fromD(j), auto: true };
   if (isRough()) return null;   // on grass or gravel the edge-based search mistakes shoes and stones for the jack
   return (aim ? PQ.jackAt(st.P, st.w / 2, st.h / 2) : null) || PQ.findJack(st.P);
@@ -484,17 +555,52 @@ function refineFull(c, isJack) {
     return { ...c, cx: (x0 + f.cx) / k, cy: (y0 + f.cy) / k, r: f.r / k, pts: f.pts.map(p => ({ x: (x0 + p.x) / k, y: (y0 + p.y) / k })), full: true };
   } catch (e) { return c; }
 }
+// The exact outline of each ball and of the jack: the outline of a sphere as the camera sees it (PQD.sphereFit), fitted on
+// the full-size photo. Near the edge of the picture a ball looks oval (stretched away from the middle by 1/cos θ), so a
+// circle cannot follow it; this model can, everywhere in the picture. On rough ground (grass, gravel) the search stays
+// close to the outline already found, because stones next to a ball also change the colour.
+function sphereRefine(c, isJack, rough) {
+  if (!c) return c;
+  try {
+    const src = st.src || st.work, SW = src.width || src.videoWidth, SH = src.height || src.videoHeight, k = SW / st.w, rf = c.r * k, q = Math.min(1, 110 / rf);
+    const half = Math.ceil(rf * q * 1.8) + 6, size = 2 * half, sx = c.cx * k - half / q, sy = c.cy * k - half / q;
+    const cc = document.createElement('canvas'); cc.width = size; cc.height = size;
+    const g = cc.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(src, sx, sy, size / q, size / q, 0, 0, size, size);
+    const d = g.getImageData(0, 0, size, size).data, n = size * size, ch = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+    for (let i = 0; i < n; i++) { ch[0][i] = d[4 * i]; ch[1][i] = d[4 * i + 1]; ch[2][i] = d[4 * i + 2]; }
+    const cam = { f: (st.frImg || opt().fr) * Math.max(SW, SH) * q, u0: (SW / 2 - sx) * q, v0: (SH / 2 - sy) * q };
+    const r = PQD.sphereFit({ w: size, h: size, ch }, cam, { cx: half, cy: half, r: rf * q }, rough ? { hough: false, bands: [0.07, 0.04, 0.025] } : {});
+    if (!r || r.quality < 0.45 || Math.hypot(r.cx - half, r.cy - half) > 0.25 * rf * q || r.r < 0.8 * rf * q || r.r > 1.25 * rf * q) return c;
+    const W = v => v / q / k;
+    return { ...c, cx: (sx + r.cx / q) / k, cy: (sy + r.cy / q) / k, r: W(r.r), pts: r.pts.map(p => ({ x: (sx + p.x / q) / k, y: (sy + p.y / q) / k })), full: true, sphere: { q: r.quality, resid: r.resid, look: lookOf(ch, size, r) } };
+  } catch (e) { return c; }
+}
+// what the inside of an outline looks like: spread of brightness, the brightest highlight, colour, fine detail
+function lookOf(ch, size, r) {
+  const L = [], S = [], H = []; let tex = 0, nt = 0;
+  const inside = (x, y) => { const dx = x - r.cx, dy = y - r.cy; return dx * dx + dy * dy < (0.85 * r.rMin) * (0.85 * r.rMin); };
+  for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) {
+    if (!inside(x, y)) continue; const i = y * size + x, R = ch[0][i], G = ch[1][i], B = ch[2][i], mx = Math.max(R, G, B), mn = Math.min(R, G, B);
+    L.push(0.3 * R + 0.59 * G + 0.11 * B); S.push(mx > 0 ? (mx - mn) / mx * 255 : 0);
+    if (mx - mn > 12) { let h = mx === R ? (G - B) / (mx - mn) : mx === G ? 2 + (B - R) / (mx - mn) : 4 + (R - G) / (mx - mn); H.push(((h * 30) + 180) % 180); }
+    const gx = ch[1][i + 1] - ch[1][i - 1], gy = ch[1][i + size] - ch[1][i - size]; tex += Math.hypot(gx, gy); nt++;
+  }
+  if (L.length < 20) return null;
+  L.sort((a, b) => a - b); S.sort((a, b) => a - b); H.sort((a, b) => a - b);
+  const p = (A, f) => A[Math.min(A.length - 1, Math.floor(A.length * f))];
+  return { spread: p(L, 0.95) - p(L, 0.05), hilite: p(L, 0.995) - p(L, 0.5), L50: p(L, 0.5), sat: p(S, 0.5), hue: H.length ? p(H, 0.5) : null, tex: tex / nt / (p(L, 0.5) + 20) * 100 };
+}
 function findBalls() {
   st.ground = null;
   // photo from high up: the balls are small in the 1000 px copy, so search a sharper copy (up to the full working size)
   if (R() * st.dk < 24 && st.dk < 1) { prepField(st.work, Math.min(1, 24 / R())); }
   st.rough = isRough(R() * st.dk);
   if (st.rough) {
-    st.jack = refineTex(st.jack, true);
+    st.jack = sphereRefine(refineTex(st.jack, true), true, true);
     st.balls = PQD.findBoules(st.D, R() * st.dk, toD(st.jack)).map(b => refineTex({ ...fromD(b), team: null }));
   } else {
-    st.jack = refineFull(st.jack, true);
-    st.balls = PQ.findBoules(st.P, R(), st.jack).map(b => refineFull({ cx: b.cx, cy: b.cy, r: b.r, pts: b.pts, team: null }));
+    st.jack = sphereRefine(refineFull(st.jack, true), true);
+    st.balls = PQ.findBoules(st.P, R(), st.jack).map(b => sphereRefine(refineFull({ cx: b.cx, cy: b.cy, r: b.r, pts: b.pts, team: null })));
     // ground with some fine detail (sand, worn grass): also boules that only the field detector sees
     PQD.findBoules(st.D, R() * st.dk, toD(st.jack)).map(fromD).filter(b => !st.balls.some(o => Math.hypot(o.cx - b.cx, o.cy - b.cy) < 0.8 * (o.r + b.r)))
       .forEach(b => st.balls.push(refineTex({ ...b, team: null })));
@@ -510,13 +616,29 @@ function findBalls() {
 // the camera model: once with the camera height from the other balls and once with the height from the jack alone. An
 // object is dropped when both sizes are outside the range (a stone, a shoe, a shadow), or when its outline is not round.
 const D_MIN = 6.2, D_MAX = 8.3, ROUND_MAX = 0.08;
+// What a found object looks like inside its outline must fit a boule: steel (silver, black, worn and scratched) has a
+// wide spread of brightness and bright highlights; a rusty ball is brown but rough. Things that are not boules: flat
+// floor (no spread at all), skin (orange-brown, smooth, no highlight: a foot), coloured plastic (a fan's knob), and
+// anything cut off by the edge of the picture (a foot or a chair leg coming in from the side). Balls the user tapped
+// are always kept.
+function lookOk(b) {
+  const m = 0.02 * Math.max(st.w, st.h);
+  if (b.cx - b.r < -m || b.cy - b.r < -m || b.cx + b.r > st.w + m || b.cy + b.r > st.h + m) return false;
+  const L = b.sphere && b.sphere.look; if (!L) return true;
+  if (L.spread < 25 && L.hilite < 40) return false;                                                   // plain floor
+  if (L.hue !== null && L.hue <= 25 && L.sat > 50 && L.sat < 170 && L.tex < 12 && L.hilite < 110) return false;   // skin
+  if (L.sat > 80 && L.hilite < 80 && L.tex < 22) return false;                                         // coloured plastic
+  return true;
+}
 function dropNonBoules() {
   let dropped = 0;
   for (let it = 0; it < 3 && st.balls.length; it++) {
     const m = measure(); if (!m || m.tiltSrc === 'direct' || !m.balls.length) break;
     const bad = new Set();
     m.balls.forEach((b, i) => {
-      const sb = st.balls[i]; if (sb.manual || sb.tapped || (sb.metal && m.tiltSrc !== 'sensor')) return;   // without the sensor the sizes are less sure: keep balls the field detector checked
+      const sb = st.balls[i]; if (sb.manual || sb.tapped) return;
+      if (!lookOk(sb)) { bad.add(i); return; }
+      if (sb.metal && m.tiltSrc !== 'sensor') return;   // without the sensor the sizes are less sure: keep balls the field detector checked
       const out = D => !(D >= D_MIN && D <= D_MAX);
       if ((out(2 * (b.rSeen || b.r)) && out(b.dJack)) || b.round > ROUND_MAX) bad.add(i);   // the size seen in the picture, before a checked ball is given the set size
     });
@@ -583,12 +705,37 @@ function sizeTilt(f) {
   const m = v.reduce((a, x) => a + x, 0) / v.length;
   return { b: b0, sb: Math.max(0.5, Math.sqrt(v.reduce((a, x) => a + (x - m) * (x - m), 0) / (v.length - 1))) };
 }
+// Straight lines on the ground (tile joints, the edge of a board or a mat) give the tilt more exactly than anything
+// else when the photo has no sensor reading: lines that are parallel on the ground meet at a point in a tilted photo,
+// and the down direction n that makes the tile joints a square grid again on the ground is the ground's (PQD.groundFromLines).
+function linesTilt() {
+  const o = opt();
+  if (st.tilt || st.demo || o.autoTilt === false || !st.work || !st.jack) return null;
+  const f = (st.frImg || o.fr) * Math.max(st.w, st.h), key = st.w + 'x' + st.h + ':' + f.toFixed(1);
+  if (st.lineKey === key) return st.lines;
+  st.lineKey = key; st.lines = null;
+  try {
+    const d = st.work.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, st.w, st.h).data, G = new Float32Array(st.w * st.h);
+    for (let i = 0; i < G.length; i++) G[i] = 0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2];
+    const discs = [st.jack, ...st.balls].map(b => ({ cx: b.cx, cy: b.cy, r: b.r }));
+    const base = { G, w: st.w, h: st.h, u0: st.w / 2, v0: st.h / 2, discs };
+    const r = PQD.groundFromLines({ ...base, f });
+    if (r && r.ok) {
+      // how much the answer moves if f is off (by 3 % when the photo says its lens, by 10 % when it does not)
+      const df = st.frImg ? 0.03 : 0.1, r2 = PQD.groundFromLines({ ...base, f: f * (1 + df), segs: r.segs });
+      const sb = Math.hypot(0.4, r2 && r2.ok ? r2.b - r.b : 3), sg = Math.hypot(0.4, r2 && r2.ok ? r2.g - r.g : 3);
+      st.lines = { b: r.b, g: r.g, sb, sg, n: r.n, deg: r.deg, segs: r.segs.length, used: r.used, fam: r.fam, use: true };
+    }
+  } catch (e) { st.lines = null; }
+  return st.lines;
+}
 function measure() {
   if (!st.jack) return null;
   const o = opt(), f = (st.frImg || o.fr) * Math.max(st.w, st.h);
-  let tx = st.ground ? null : textureTilt(), useTex = !!(tx && tx.use);
+  const ln = st.ground ? null : linesTilt();
+  let tx = st.ground ? null : (ln && ln.use ? { ...ln, src: 'lines' } : textureTilt()), useTex = !!(tx && tx.use);
   // texture and ball sizes together: each weighted by how sure it is (the texture also has a small known bias, ± 1.5°)
-  if (useTex) {
+  if (useTex && tx.src !== 'lines') {
     const sz = sizeTilt(f), stb = Math.hypot(tx.sb, 1.5);
     if (sz) { const wt = 1 / (stb * stb), ws = 1 / (sz.sb * sz.sb), b = (wt * tx.b + ws * sz.b) / (wt + ws); tx = { ...tx, bTex: tx.b, b, sb: Math.sqrt(1 / (wt + ws)), size: sz }; }
     else tx = { ...tx, bTex: tx.b, sb: stb };
@@ -599,7 +746,7 @@ function measure() {
     const mb = PQ.measure({ ...base, tilt: { b: tx.b + tx.sb, g: tx.g, a: 0 }, samples: 1 }), mg = PQ.measure({ ...base, tilt: { b: tx.b, g: tx.g + tx.sg, a: 0 }, samples: 1 });
     const m = PQ.measure({ ...base, tilt: { b: tx.b, g: tx.g, a: 0 } });
     if (m) {
-      m.tiltSrc = 'texture'; m.tex = tx;
+      m.tiltSrc = tx.src === 'lines' ? 'lines' : 'texture'; m.tex = tx;
       m.balls.forEach((b, i) => { const d1 = mb ? mb.balls[i].edge - b.edge : 0, d2 = mg ? mg.balls[i].edge - b.edge : 0; b.unc = Math.sqrt(b.unc * b.unc + d1 * d1 + d2 * d2); });
       m.uncMax = Math.max(0, ...m.balls.filter(b => !b.outlier).map(b => b.unc));
       return finishMeasure(m, o, f);
@@ -727,6 +874,7 @@ function tiltText() {
   const d = M.tiltDeg.toFixed(1);
   if (M.tiltSrc === 'direct') return (M.tiltRough ? `กล้องเอียงประมาณ ${M.tiltDeg.toFixed(0)}° (ค่าคร่าว ๆ เพราะมีลูกเปตองน้อยกว่า 3 ลูก) · ` : '') + 'คำนวณตำแหน่ง 3 มิติของลูกจากขนาดในภาพโดยตรง ระยะจึงไม่ขึ้นกับมุมเอียงของกล้อง';
   if (M.tiltSrc === 'sensor') return `กล้องเอียง ${d}° (วัดจากเซนเซอร์ตอนถ่าย) แก้ความเอียงแล้ว`;
+  if (M.tiltSrc === 'lines') return `กล้องเอียง ${d}° ± ${Math.max(M.tex.sb, M.tex.sg).toFixed(1)}° (คำนวณจากเส้นตรงบนพื้น เช่น ร่องกระเบื้อง) แก้ความเอียงแล้ว`;
   if (M.tiltSrc === 'texture') return `กล้องเอียงประมาณ ${d}° ± ${Math.max(M.tex.sb, M.tex.sg).toFixed(1)}° (คำนวณจากลายพื้นในภาพ) แก้ความเอียงแล้ว`;
   if (M.tiltSrc === 'size') return `กล้องเอียงประมาณ ${d}° (ประมาณจากขนาดลูก) แก้ความเอียงแล้ว` + (M.tiltDeg > 3 && !st.balls.some(b => b.team === 'B') ? ' · <span class="warn">ถ้าสองทีมใช้ลูกคนละขนาด ให้แตะระบุทีมก่อน ค่าจะถูกต้องขึ้น</span>' : '');
   return 'ไม่มีข้อมูลความเอียง คำนวณแบบกล้องขนานพื้น' + (M.spread > 0.1 ? ' · <span class="warn">ขนาดลูกในภาพต่างกันมาก ภาพอาจเอียง</span>' : '');
@@ -779,6 +927,7 @@ ${M.tiltSrc === 'direct' ? `    <div class="cap">2 · ตำแหน่ง 3 �
       <p class="s">พื้นเรียบ จุดศูนย์กลางของสองลูกจึงสูงต่างกัน r − r₀ เสมอ ไม่ว่ากล้องเอียงเท่าไร ระยะตามพื้นระหว่างจุดศูนย์กลางคือ √(|P − P₀|² − (r − r₀)²)</p>
       ${show.map(b => `<p class="eq">ลูก ${b.rank || '?'}: √(${f2(Math.hypot(b.X - M.J.X, b.Y - M.J.Y, b.Z - M.J.Z))}² − ${f2(b.r - M.J.r)}²) − ${f2(b.r)}${M.toCentre ? '' : ` − ${f2(M.J.r)}`} = ${f2(b.edgeRaw)} cm${b.touch ? ' ค่าน้อยกว่าที่เป็นไปได้ เพราะลูกซ้อนกันไม่ได้ จึงถือว่าชิดกัน' : ''}</p>`).join('')}
 ` : `    <div class="cap">2 · ความสูงของกล้องจากขนาดลูก</div><div class="group plain"><div class="calcbox">
+      ${M.tiltSrc === 'lines' ? `<p class="s">ภาพจากคลังภาพไม่มีค่าความเอียงจากเซนเซอร์ แอปจึงหาเส้นตรงบนพื้น (ร่องกระเบื้อง ขอบแผ่นไม้) ได้ ${M.tex.segs} เส้น เส้นที่ขนานกันบนพื้นจริงจะไปพบกันที่จุดหนึ่งในภาพที่ถ่ายเอียง แอปลองเวกเตอร์ทิศลง n หลายค่า แล้วแปลงเส้นทุกเส้นกลับไปบนพื้น ค่า n ที่ทำให้เส้นบนพื้นเรียงเป็นตารางสี่เหลี่ยมมุมฉากคือทิศของพื้น</p><p class="eq">n = (${f4(M.n[0])}, ${f4(M.n[1])}, ${f4(M.n[2])}) · มุมเอียง = cos⁻¹(n_z) = ${M.tiltDeg.toFixed(1)}°</p>` : ''}
       ${M.tiltSrc === 'texture' ? `<p class="s">ภาพจากคลังภาพไม่มีค่าความเอียงจากเซนเซอร์ แอปจึงหาความเอียงจากลายพื้น (กรวด ทราย ดิน) ซึ่งมองจากด้านบนจะเหมือนกันทุกทิศ ภาพที่ถ่ายเฉียงจะเห็นลายพื้นถูกบีบตามแนวที่เอียง และถูกบีบมากขึ้นทางด้านที่ไกลกล้อง แอปแบ่งพื้นเป็น ${M.tex.tiles} ช่อง หาสเปกตรัมกำลังของลายในแต่ละช่อง แล้วลองเวกเตอร์ทิศลง n หลายค่า ค่าที่ทำให้ลายทุกช่องกลับเป็นวงกลมเมื่อแปลงกลับไปบนพื้นคือทิศของพื้น</p><p class="eq">n = (${f4(M.n[0])}, ${f4(M.n[1])}, ${f4(M.n[2])}) · มุมเอียง = cos⁻¹(n_z) = ${M.tiltDeg.toFixed(1)}°</p>` : ''}
       <p class="eq">f = ${st.frImg ? st.frImg.toFixed(3) : o.fr} × ${Math.max(st.w, st.h)} = ${f1(M.f)} พิกเซล${st.frImg ? ' (จากข้อมูลกล้องในไฟล์)' : ''}</p><p class="eq">${M.tiltDeg > 0.05 ? 'H = (f × D ÷ d) × cos φ + D ÷ 2' : 'H = f × D ÷ d + D ÷ 2'}</p>${M.tiltDeg > 0.05 ? `<p class="s">กล้องเอียง ${M.tiltDeg.toFixed(1)}° (${M.tiltSrc === 'sensor' ? 'จากเซนเซอร์' : 'ประมาณจากขนาดลูก'}) φ คือมุมระหว่างเส้นจากเลนส์ถึงลูกกับแนวดิ่ง ลูกแต่ละลูกมี φ ไม่เท่ากัน</p>` : ''}
       <table><tr><th>ลูก</th><th>d (px)</th><th>D (cm)</th><th>H (cm)</th></tr><tr><td>ลูกเป้า</td><td>${f2(2 * J.r)}</td><td>${o.Dj}</td><td>${f1(M.Hs[0])}</td></tr>
@@ -836,7 +985,7 @@ cv.addEventListener('click', e => {
   // bare ground, a stone or a shoe)
   if (st.rough === null) st.rough = isRough(R() * st.dk);
   const fD = () => fromD(PQD.bouleAt(st.D, x * st.dk, y * st.dk, R() * st.dk, toD(st.jack))), f = st.rough ? fD() : PQ.bouleAt(st.P, x, y, R()) || fD();
-  if (f && !st.balls.some(b => Math.hypot(b.cx - f.cx, b.cy - f.cy) < (b.r + f.r) * 0.85) && Math.hypot(f.cx - st.jack.cx, f.cy - st.jack.cy) > f.r) { st.balls.push({ ...(f.metal ? refineTex({ ...f, team: null }) : refineFull({ cx: f.cx, cy: f.cy, r: f.r, pts: f.pts, team: null })), tapped: true }); msg = 'เพิ่มลูกแล้ว'; }
+  if (f && !st.balls.some(b => Math.hypot(b.cx - f.cx, b.cy - f.cy) < (b.r + f.r) * 0.85) && Math.hypot(f.cx - st.jack.cx, f.cy - st.jack.cy) > f.r) { st.balls.push({ ...(f.metal ? refineTex({ ...f, team: null }) : sphereRefine(refineFull({ cx: f.cx, cy: f.cy, r: f.r, pts: f.pts, team: null }))), tapped: true }); msg = 'เพิ่มลูกแล้ว'; }
   else msg = f ? 'ลูกนี้มีอยู่แล้ว' : 'ตรงนี้ไม่พบลูกเปตอง ลองแตะกลางลูก';
   update();
 });
@@ -952,6 +1101,9 @@ $('goCalc').onclick = () => { show('calc'); $('calc').innerHTML = calcHTML(); };
 $('backRes').onclick = () => { show('result'); update(); };
 const unfreeze = () => { st.ground = null; st.balls.forEach(b => { b.fix = null; }); };
 ['Db', 'Dj', 'tol', 'fr'].forEach(id => $(id).addEventListener('input', () => { store.set('pq-' + id, $(id).value); if (id !== 'tol') unfreeze(); if (st.jack) update(); }));
+// circumference measured with a tape or a string around the middle of the ball: diameter = circumference / π (a tape reads
+// the circumference to about 1 mm, so the diameter to about 0.3 mm, without a vernier)
+[['Cb', 'Db'], ['Cj', 'Dj']].forEach(([c, d]) => $(c).addEventListener('change', () => { const C = +$(c).value; if (!(C > 0)) return; $(d).value = (C / Math.PI).toFixed(2); $(d).dispatchEvent(new Event('input')); }));
 $('autoTilt').addEventListener('change', () => { store.set('pq-autoTilt', $('autoTilt').checked); unfreeze(); if (st.jack) update(); });
 $('toCentre').addEventListener('change', () => { store.set('pq-toCentre', $('toCentre').checked); if (st.jack) update(); });
 
@@ -1036,7 +1188,34 @@ async function startShoot() {
   levelSince = 0; hold = null; bub = null; camStart = performance.now(); loop();
 }
 function closeCam() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; cancelAnimationFrame(raf); $('camera').hidden = true; document.body.style.overflow = ''; removeEventListener('deviceorientation', onOri); removeEventListener('devicemotion', onMot); }
-function snap(avg) { const v = $('video'); if (!v.videoWidth) return; const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); const av = avg && typeof avg.b === 'number' ? avg : null; c.tilt = tilt.b !== null ? { b: av ? av.b : tilt.b - zero.b, g: av ? av.g : tilt.g - zero.g, a: scrAngle() } : null; closeCam(); aimHint = true; setImage(c, null); }
+// The picture is taken as a real photo (ImageCapture.takePhoto): it has the camera's full resolution (a ball is two to
+// three times as many pixels across as in a frame of the live view, so its edge is found two to three times as
+// exactly) and its EXIF says the lens's focal length, so f is known instead of guessed. If the phone cannot do that,
+// or the photo does not come the same way up as the live view, a frame of the live view is used as before.
+let snapping = false;
+async function snap(avg) {
+  const v = $('video'); if (!v.videoWidth || snapping) return; snapping = true;
+  const av = avg && typeof avg.b === 'number' ? avg : null;
+  const tl = tilt.b !== null ? { b: av ? av.b : tilt.b - zero.b, g: av ? av.g : tilt.g - zero.g, a: scrAngle() } : null;
+  const frame = document.createElement('canvas'); frame.width = v.videoWidth; frame.height = v.videoHeight; frame.getContext('2d').drawImage(v, 0, 0);
+  let img = null;
+  try {
+    const track = stream && stream.getVideoTracks()[0];
+    if (window.ImageCapture && track && store.get('pq-photo', true)) {
+      $('lvlTxt').textContent = 'กำลังถ่ายภาพ…';
+      const blob = await Promise.race([new ImageCapture(track).takePhoto(), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 3500))]);
+      const f35 = exifF35(await blob.slice(0, 262144).arrayBuffer());
+      const im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(blob); });
+      const W = im.naturalWidth, H = im.naturalHeight;
+      // the same way up as the live view, and much sharper than it; otherwise keep the frame
+      if ((W > H) === (frame.width > frame.height) && Math.max(W, H) > Math.max(frame.width, frame.height) * 1.2) {
+        img = im; if (f35) img.fr = f35 / 43.27 * Math.hypot(W, H) / Math.max(W, H);
+      }
+    }
+  } catch (e) { img = null; }
+  const pic = img || frame; pic.tilt = tl;
+  snapping = false; closeCam(); aimHint = true; setImage(pic, null);
+}
 const scrAngle = () => (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (typeof window.orientation === 'number' ? window.orientation : 0);
 // the photo is taken only after the phone has stayed level and still for HOLD ms: a frame grabbed while the hand is still
 // swinging towards level comes from a moment when the phone was still tilted (the picture on screen lags the sensor)

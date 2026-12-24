@@ -163,10 +163,17 @@ const PQD = (() => {
   }
   function findJack(D, opt) {
     const aim = opt && opt.aim, diag = Math.hypot(D.w, D.h);
-    let best = null, bs = 0;
+    let best = null, bs = 0; const cands = [];
     for (const thr of [110, 80, 58]) {
-      for (const b of blobs(D, i => D.C[i] > thr && D.V[i] > 90, 0, 0, D.w, D.h)) { const s = jackScore(b, D, D.w / 2, D.h / 2, (aim ? 0.2 : 0.5) * diag); if (s > bs) { bs = s; best = b; } }
-      if (best && bs > 0.04) break;
+      for (const b of blobs(D, i => D.C[i] > thr && D.V[i] > 90, 0, 0, D.w, D.h)) { const s = jackScore(b, D, D.w / 2, D.h / 2, (aim ? 0.2 : 0.5) * diag); if (s >= 0.02) cands.push({ b, s }); if (s > bs) { bs = s; best = b; } }
+      if (best && bs > 0.04 && !(opt && opt.all)) break;
+    }
+    // every candidate, best first (the app checks each one's outline and keeps the one that is really a small ball)
+    if (opt && opt.all) {
+      const out = [];
+      cands.sort((a, b) => b.s - a.s).forEach(({ b, s }) => { if (out.length >= 5 || out.some(o => Math.hypot(o.cx - b.cx, o.cy - b.cy) < 2 * o.r)) return;
+        const c = colourOutline(D, b.cx, b.cy, Math.sqrt(b.area / Math.PI)); if (c) out.push({ cx: c.cx, cy: c.cy, r: c.r, pts: c.pts, auto: true, score: s }); });
+      return out;
     }
     if (!best || bs < 0.04) return null;
     const c = colourOutline(D, best.cx, best.cy, Math.sqrt(best.area / Math.PI));
@@ -640,6 +647,257 @@ const PQD = (() => {
     return { b: best.b, g: best.g, n: downOf(best.b, best.g), cost: best.c, cost0: total(0, 0), sb: Math.max(0.3, sd(bs)), sg: gMax ? Math.max(0.3, sd(gs)) : 0, alt, tiles: tiles.length, deg: Math.acos(Math.min(1, downOf(best.b, best.g)[2])) * 180 / Math.PI };
   }
 
-  return { prep, texture, midTexture, coarse, coarseOutline, verify, localHough, inside, edgeRefine, findJack, jackAt, findBoules, bouleAt, outline, check, textured, colourOutline, circleFit, discScore, groundTexture, downOf };
+
+  // ---------- tilt of the ground from straight lines on it (tile joints, boards, strings) ----------
+  // Straight lines on the ground that are parallel in reality meet in the picture at a vanishing point when the camera
+  // is tilted. For a guessed down direction n every line can be mapped back onto the ground (the ray through each end
+  // point meets the plane n·P = 1). Tile joints form a square grid, so with the right n the lines on the ground run in
+  // only two directions, 90° apart. The n that makes the lines most square is kept. f can be searched too.
+  function groundLines(o) {
+    const { G, w, h } = o, diag = Math.hypot(w, h), discs = o.discs || [];
+    // gradient of the lightly smoothed picture
+    const B = gauss(G, w, h, 1.0), gx = new Float32Array(w * h), gy = new Float32Array(w * h), mag = new Float32Array(w * h);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const a = B[i - w - 1], b = B[i - w], c = B[i - w + 1], d = B[i - 1], e = B[i + 1], f = B[i + w - 1], g = B[i + w], k = B[i + w + 1];
+      gx[i] = (c + 2 * e + k - a - 2 * d - f) / 8; gy[i] = (f + 2 * g + k - a - 2 * b - c) / 8; mag[i] = Math.hypot(gx[i], gy[i]);
+    }
+    const hist = Float32Array.from(mag.filter((v, i) => i % 7 === 0)).sort(), thr = Math.max(o.minGrad || 2, hist[Math.floor(hist.length * (o.pct || 0.75))]);
+    const inDisc = (x, y) => discs.some(d => (x - d.cx) * (x - d.cx) + (y - d.cy) * (y - d.cy) < (d.r * 1.6) * (d.r * 1.6));
+    // Hough transform, each edge pixel voting only near its own gradient direction
+    const NT = 720, dT = Math.PI / NT, NR = Math.ceil(diag) * 2 + 3, R0 = Math.ceil(diag) + 1, acc = new Float32Array(NT * NR);
+    const cs = new Float32Array(NT), sn = new Float32Array(NT); for (let t = 0; t < NT; t++) { cs[t] = Math.cos(t * dT); sn[t] = Math.sin(t * dT); }
+    const ex = [], ey = [], et = [];
+    for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
+      const i = y * w + x, m = mag[i]; if (m < thr) continue;
+      if (m < mag[i - 1] && m < mag[i + 1] && m < mag[i - w] && m < mag[i + w]) continue;
+      if (discs.length && inDisc(x, y)) continue;
+      let t0 = Math.atan2(gy[i], gx[i]); if (t0 < 0) t0 += Math.PI; const ti = Math.round(t0 / dT) % NT;
+      ex.push(x); ey.push(y); et.push(ti);
+      for (let dt = -8; dt <= 8; dt++) { const t = (ti + dt + NT) % NT, r = Math.round(x * cs[t] + y * sn[t]) + R0; acc[t * NR + r] += 1; }
+    }
+    // peaks, then the longest straight run of edge pixels along each
+    const peaks = [];
+    for (let t = 0; t < NT; t++) for (let r = 2; r < NR - 2; r++) {
+      const v = acc[t * NR + r]; if (v < diag * 0.04) continue;
+      let ok = true; for (let dt = -6; dt <= 6 && ok; dt++) for (let dr = -6; dr <= 6; dr++) { if (!dt && !dr) continue; const tt = (t + dt + NT) % NT, rr = r + (t + dt < 0 || t + dt >= NT ? -(r - R0) * 2 : 0) + dr; if (rr < 0 || rr >= NR) continue; if (acc[tt * NR + rr] > v) { ok = false; break; } }
+      if (ok) peaks.push({ t, r: r - R0, v });
+    }
+    peaks.sort((a, b) => b.v - a.v);
+    const segs = [];
+    for (const pk of peaks.slice(0, o.maxPeaks || 150)) {
+      const c = cs[pk.t], s = sn[pk.t], pts = [];
+      for (let k = 0; k < ex.length; k++) {
+        if (Math.abs(ex[k] * c + ey[k] * s - pk.r) > 1.5) continue;
+        const dt = Math.abs(et[k] - pk.t); if (Math.min(dt, NT - dt) > 10) continue;
+        pts.push([ex[k], ey[k], -ex[k] * s + ey[k] * c]);
+      }
+      if (pts.length < diag * 0.03) continue;
+      pts.sort((a, b) => a[2] - b[2]);
+      const gap = Math.max(12, diag * 0.02); let best = null, st0 = 0;
+      for (let k = 1; k <= pts.length; k++) if (k === pts.length || pts[k][2] - pts[k - 1][2] > gap) {
+        const len = pts[k - 1][2] - pts[st0][2], cnt = k - st0;
+        if (cnt > len * 0.35 && (!best || len > best.len)) best = { a: st0, b: k, len };
+        st0 = k;
+      }
+      if (!best || best.len < diag * (o.minLen || 0.08)) continue;
+      // straight line through the run (orthogonal regression), and its two ends
+      const P = pts.slice(best.a, best.b); let mx = 0, my = 0; P.forEach(p => { mx += p[0]; my += p[1]; }); mx /= P.length; my /= P.length;
+      let sxx = 0, syy = 0, sxy = 0; P.forEach(p => { const dx = p[0] - mx, dy = p[1] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; });
+      const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy), ux = Math.cos(ang), uy = Math.sin(ang);
+      let lo = 1e9, hi = -1e9, res = 0; P.forEach(p => { const t = (p[0] - mx) * ux + (p[1] - my) * uy; lo = Math.min(lo, t); hi = Math.max(hi, t); const d = -(p[0] - mx) * uy + (p[1] - my) * ux; res += d * d; });
+      res = Math.sqrt(res / P.length); if (res > 1.2) continue;                 // not straight enough (a marble vein)
+      const sg = { x1: mx + ux * lo, y1: my + uy * lo, x2: mx + ux * hi, y2: my + uy * hi, len: hi - lo, mx, my, ang };
+      // the two edges of one tile joint, or the same line found twice: keep one
+      if (segs.some(q => { const da = Math.abs(((q.ang - ang) % Math.PI + 1.5 * Math.PI) % Math.PI - Math.PI / 2); return da < 0.03 && Math.abs(-(sg.mx - q.mx) * Math.sin(q.ang) + (sg.my - q.my) * Math.cos(q.ang)) < 6; })) continue;
+      segs.push(sg);
+    }
+    return segs;
+  }
+  // how square the lines are on the ground for down direction (b, g) and focal length f: 1 when every line runs along one
+  // of two directions 90° apart (the angles on the ground, times 4, all point the same way)
+  function squareness(segs, b, g, f, u0, v0, wts) {
+    const n = downOf(b, g), e1n = Math.hypot(1 - n[0] * n[0], n[0] * n[1], n[0] * n[2]);
+    const e1 = [(1 - n[0] * n[0]) / e1n, -n[0] * n[1] / e1n, -n[0] * n[2] / e1n], e2 = [n[1] * e1[2] - n[2] * e1[1], n[2] * e1[0] - n[0] * e1[2], n[0] * e1[1] - n[1] * e1[0]];
+    const gp = (x, y) => { const q = [(x - u0) / f, (y - v0) / f, 1], nq = n[0] * q[0] + n[1] * q[1] + n[2]; if (nq < 0.03) return null; return [(e1[0] * q[0] + e1[1] * q[1] + e1[2]) / nq, (e2[0] * q[0] + e2[1] * q[1] + e2[2]) / nq]; };
+    let C = 0, S = 0, W = 0, C2 = 0, S2 = 0; const ang = [];
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i], p = gp(s.x1, s.y1), q = gp(s.x2, s.y2); if (!p || !q) { ang.push(null); continue; }
+      const a = Math.atan2(q[1] - p[1], q[0] - p[0]), wt = s.len * (wts ? wts[i] : 1); ang.push(a);
+      C += wt * Math.cos(4 * a); S += wt * Math.sin(4 * a); C2 += wt * Math.cos(2 * a); S2 += wt * Math.sin(2 * a); W += wt;
+    }
+    if (!W) return { R4: 0, R2: 0, phi: 0, ang };
+    return { R4: Math.hypot(C, S) / W, R2: Math.hypot(C2, S2) / W, phi: Math.atan2(S, C) / 4, ang };
+  }
+  function groundFromLines(o) {
+    const segs = o.segs || groundLines(o);
+    if (segs.length < 4) return { segs, ok: false };
+    const u0 = o.u0, v0 = o.v0, frs = o.f ? [o.f] : (o.frList || [0.55, 0.65, 0.72, 0.8, 0.9, 1.0, 1.15]).map(r => r * Math.max(o.w, o.h));
+    // total length of lines that run along the grid, in each of the two directions: both must be there
+    const score = (b, g, f, wts) => {
+      const r = squareness(segs, b, g, f, u0, v0, wts); let S0 = 0, S1 = 0;
+      r.ang.forEach((a, i) => { if (a === null) return; let d = ((a - r.phi) % Math.PI + Math.PI) % Math.PI, k = 0; if (d > Math.PI / 4 && d < 3 * Math.PI / 4) { k = 1; d -= Math.PI / 2; } else if (d >= 3 * Math.PI / 4) d -= Math.PI;
+        const v = segs[i].len * Math.exp(-(d * d) / (2 * 0.03 * 0.03)); if (k) S1 += v; else S0 += v; });
+      return Math.sqrt(S0 * S1);
+    };
+    let best = null;
+    for (const f of frs) for (let b = -66; b <= 66; b += 3) for (let g = -42; g <= 42; g += 3) { const s = score(b, g, f); if (!best || s > best.s) best = { b, g, f, s }; }
+    const refine = (bs, span, step, fSpan) => { let out = bs; const fl = o.f ? [bs.f] : [bs.f * (1 - fSpan), bs.f, bs.f * (1 + fSpan)];
+      for (const f of fl) for (let b = bs.b - span; b <= bs.b + span + 1e-9; b += step) for (let g = bs.g - span; g <= bs.g + span + 1e-9; g += step) { const s = score(b, g, f, bs.wts); if (s > out.s) out = { ...bs, b, g, f, s }; } return out; };
+    best = refine(best, 3, 0.5, 0.06); best = refine(best, 0.5, 0.1, 0.02);
+    // lines that do not fit the square grid (furniture, a wall) count less, then search again
+    for (let it = 0; it < 2; it++) {
+      const r = squareness(segs, best.b, best.g, best.f, u0, v0);
+      const wts = r.ang.map(a => { if (a === null) return 0; let d = ((a - r.phi) % (Math.PI / 2) + Math.PI / 2) % (Math.PI / 2); if (d > Math.PI / 4) d -= Math.PI / 2; return Math.exp(-(d * d) / (2 * 0.035 * 0.035)); });
+      best = { ...best, wts, s: score(best.b, best.g, best.f, wts) }; best = refine(best, 2, 0.25, 0.04); best = refine(best, 0.3, 0.05, 0.01);
+    }
+    const r = squareness(segs, best.b, best.g, best.f, u0, v0, best.wts);
+    // lines in each of the two directions
+    const fam = [0, 0], famLen = [0, 0];
+    r.ang.forEach((a, i) => { if (a === null || best.wts[i] < 0.5) return; let d = ((a - r.phi) % Math.PI + Math.PI) % Math.PI; const k = (d > Math.PI / 4 && d < 3 * Math.PI / 4) ? 1 : 0; fam[k]++; famLen[k] += segs[i].len; });
+    const used = best.wts.filter(x => x > 0.5).length;
+    return { segs, b: best.b, g: best.g, f: best.f, R4: r.R4, fam, famLen, used, n: downOf(best.b, best.g), deg: Math.acos(Math.min(1, downOf(best.b, best.g)[2])) * 180 / Math.PI, wts: best.wts,
+      ok: used >= 4 && fam[0] >= 2 && fam[1] >= 2, score: best.s };
+  }
+
+
+  // ---------- outline of a ball as the camera really sees a sphere ----------
+  // The rays from the lens that just touch a sphere form a cone. Its axis points at the sphere's centre and its half-angle
+  // α obeys sin α = radius / distance. Cut by the flat sensor, this cone is an ellipse, stretched away from the middle of
+  // the picture by 1/cos θ (θ = angle between the axis and the lens axis): a ball near the edge of the picture looks
+  // oval even when the phone is level. The outline is fitted with this exact model: three numbers (where the axis
+  // meets the picture, and α), like a circle, but with the right shape everywhere in the picture.
+  const v3 = { dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit: a => { const n = Math.hypot(a[0], a[1], a[2]); return [a[0] / n, a[1] / n, a[2] / n]; } };
+  function coneRing(ax, ay, al, cam, N) {
+    const a = v3.unit([(ax - cam.u0) / cam.f, (ay - cam.v0) / cam.f, 1]);
+    const t0 = Math.abs(a[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], u = v3.unit(v3.cross(a, t0)), v = v3.cross(a, u);
+    const ca = Math.cos(al), sa = Math.sin(al), pts = [];
+    for (let i = 0; i < N; i++) {
+      const t = 2 * Math.PI * i / N, c = Math.cos(t), s = Math.sin(t);
+      const d = [ca * a[0] + sa * (c * u[0] + s * v[0]), ca * a[1] + sa * (c * u[1] + s * v[1]), ca * a[2] + sa * (c * u[2] + s * v[2])];
+      if (d[2] <= 1e-3) return null;
+      pts.push([cam.u0 + cam.f * d[0] / d[2], cam.v0 + cam.f * d[1] / d[2]]);
+    }
+    // outward normal at each point, from its two neighbours
+    const nrm = pts.map((p, i) => { const q = pts[(i + 1) % N], r = pts[(i + N - 1) % N]; let tx = q[0] - r[0], ty = q[1] - r[1]; const l = Math.hypot(tx, ty) || 1; return [ty / l, -tx / l]; });
+    // make the normals point away from the inside
+    let mx = 0, my = 0; pts.forEach(p => { mx += p[0]; my += p[1]; }); mx /= N; my /= N;
+    nrm.forEach((n, i) => { if ((pts[i][0] - mx) * n[0] + (pts[i][1] - my) * n[1] < 0) { n[0] = -n[0]; n[1] = -n[1]; } });
+    return { pts, nrm, a, cx: mx, cy: my };
+  }
+  // the axis point and α of a sphere whose outline is close to the circle (cx, cy, r)
+  function coneFromCircle(cx, cy, r, cam) {
+    const q = [(cx - cam.u0) / cam.f, (cy - cam.v0) / cam.f, 1], th = Math.atan(Math.hypot(q[0], q[1]));
+    // the outline's width across (perpendicular to the direction to the middle) is f·tan α / cos θ
+    const al = Math.atan(r * Math.cos(th) / cam.f);
+    // the outline's middle lies a little farther out than the axis point; start from the circle's middle
+    return { ax: cx, ay: cy, al };
+  }
+  // img: { w, h, ch: [Float32Array R, G, B] } (a crop), cam: { f, u0, v0 } in the crop's pixels, start: { cx, cy, r }
+  function sphereFit(img, cam, start, o = {}) {
+    const { w, h } = img, N = o.N || 120, sm = o.smooth || Math.max(0.7, start.r / 110);
+    const chs = img.ch.map(c => gauss(c, w, h, sm));
+    const G = chs.map(c => { const gx = new Float32Array(w * h), gy = new Float32Array(w * h); for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; gx[i] = (c[i + 1] - c[i - 1]) / 2; gy[i] = (c[i + w] - c[i - w]) / 2; } return [gx, gy]; });
+    const samp = (A, x, y) => { const x0 = Math.floor(x), y0 = Math.floor(y); if (x0 < 0 || y0 < 0 || x0 >= w - 1 || y0 >= h - 1) return 0; const fx = x - x0, fy = y - y0, i = y0 * w + x0; return A[i] * (1 - fx) * (1 - fy) + A[i + 1] * fx * (1 - fy) + A[i + w] * (1 - fx) * fy + A[i + w + 1] * fx * fy; };
+    const lum = (x, y) => 0.3 * samp(chs[0], x, y) + 0.59 * samp(chs[1], x, y) + 0.11 * samp(chs[2], x, y);
+    // edge strength across the outline at (x, y) along n: how much the colour changes, in any channel
+    const across = (x, y, nx, ny) => { let s = 0; for (let c = 0; c < 3; c++) { const d = samp(G[c][0], x, y) * nx + samp(G[c][1], x, y) * ny; s += d * d; } return Math.sqrt(s); };
+    let P = coneFromCircle(start.cx, start.cy, start.r, cam);
+    // 1. rough place: of all outlines of a sphere near the start, the one along which the colour changes most between
+    //    just inside and just outside. The change is averaged over a strip (6 % of the radius) on each side, so the
+    //    scratches and dark patches inside a ball add little, and an outline must hold all round the ball to win: the
+    //    edge of a shadow, or a light patch inside the ball, only holds over part of it.
+    if (o.hough !== false) {
+      const NA = 72, r0 = start.r, rLo = 0.62 * r0, rHi = 1.42 * r0, dr = Math.max(0.5, r0 / 160), NRr = Math.ceil((rHi - rLo) / dr) + 1;
+      const wd = Math.max(2, 0.06 * r0), ns = Math.max(3, Math.round(wd / 0.75)), prof = new Float32Array(NA * NRr);
+      for (let a = 0; a < NA; a++) {
+        const t = 2 * Math.PI * a / NA, ux = Math.cos(t), uy = Math.sin(t);
+        for (let j = 0; j < NRr; j++) {
+          const rr = rLo + j * dr; let d0 = 0, d1 = 0, d2 = 0;
+          for (let k = 1; k <= ns; k++) { const ri = rr - k * wd / ns, ro = rr + k * wd / ns, xi = start.cx + ux * ri, yi = start.cy + uy * ri, xo = start.cx + ux * ro, yo = start.cy + uy * ro;
+            d0 += samp(chs[0], xo, yo) - samp(chs[0], xi, yi); d1 += samp(chs[1], xo, yo) - samp(chs[1], xi, yi); d2 += samp(chs[2], xo, yo) - samp(chs[2], xi, yi); }
+          prof[a * NRr + j] = Math.hypot(d0, d1, d2) / ns;
+        }
+      }
+      // where a candidate outline crosses each ray from the start point
+      const support = Q => {
+        const rg = coneRing(Q.ax, Q.ay, Q.al, cam, 144); if (!rg) return -1;
+        const pol = new Float32Array(NA).fill(-1);
+        for (const p of rg.pts) { const dx = p[0] - start.cx, dy = p[1] - start.cy, a = Math.round(((Math.atan2(dy, dx) / (2 * Math.PI) + 1) % 1) * NA) % NA; pol[a] = Math.hypot(dx, dy); }
+        let S = 0; for (let a = 0; a < NA; a++) { if (pol[a] < 0) continue; const j = (pol[a] - rLo) / dr; if (j < 1 || j > NRr - 2) continue; const j0 = Math.floor(j), fr = j - j0; S += prof[a * NRr + j0] * (1 - fr) + prof[a * NRr + j0 + 1] * fr; }
+        return S;
+      };
+      let best = { ...P, S: support(P) };
+      for (let dx = -0.16; dx <= 0.1601; dx += 0.04) for (let dy = -0.16; dy <= 0.1601; dy += 0.04) for (let ks = 0.75; ks <= 1.3001; ks *= 1.04) {
+        const Q = { ax: P.ax + dx * r0, ay: P.ay + dy * r0, al: Math.atan(Math.tan(P.al) * ks) }, S = support(Q); if (S > best.S) best = { ...Q, S };
+      }
+      for (let rep = 0; rep < 2; rep++) { const st = rep ? 0.006 : 0.015, B0 = best;
+        for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) for (let dk = -3; dk <= 3; dk++) {
+          const Q = { ax: B0.ax + dx * st * r0, ay: B0.ay + dy * st * r0, al: Math.atan(Math.tan(B0.al) * (1 + dk * st)) }, S = support(Q); if (S > best.S) best = { ...Q, S }; } }
+      P = { ax: best.ax, ay: best.ay, al: best.al };
+    }
+    const bands = o.bands || (o.hough === false ? [0.25, 0.14, 0.05, 0.03] : [0.05, 0.03]), step = 0.25;
+    let edges = null, ring = null, quality = 0, resid = 0;
+    for (let it = 0; it < bands.length; it++) {
+      ring = coneRing(P.ax, P.ay, P.al, cam, N); if (!ring) return null;
+      const rr = Math.hypot(ring.pts[0][0] - ring.cx, ring.pts[0][1] - ring.cy), band = Math.max(2, bands[it] * start.r);
+      edges = [];
+      for (let i = 0; i < N; i++) {
+        const [px, py] = ring.pts[i], [nx, ny] = ring.nrm[i]; const prof = [], coarse = bands[it] >= 0.1;
+        // wide band: how different the colour is just inside and just outside (averaged over 6 % of the radius, so the
+        // scratches and dark patches on a ball do not count); narrow band: the sharpest change, for the exact edge
+        if (coarse) {
+          const wd = Math.max(2, 0.06 * start.r), ns = Math.max(3, Math.round(wd / 0.75));
+          for (let s = -band; s <= band + 1e-9; s += step) {
+            let d0 = 0, d1 = 0, d2 = 0;
+            for (let k = 1; k <= ns; k++) { const si = s - k * wd / ns, so = s + k * wd / ns, xi = px + nx * si, yi = py + ny * si, xo = px + nx * so, yo = py + ny * so;
+              d0 += samp(chs[0], xo, yo) - samp(chs[0], xi, yi); d1 += samp(chs[1], xo, yo) - samp(chs[1], xi, yi); d2 += samp(chs[2], xo, yo) - samp(chs[2], xi, yi); }
+            prof.push(Math.hypot(d0, d1, d2) / ns);
+          }
+        } else for (let s = -band; s <= band + 1e-9; s += step) prof.push(across(px + nx * s, py + ny * s, nx, ny));
+        let mx = 0, k = -1; prof.forEach((v, j) => { if (v > mx) { mx = v; k = j; } });
+        if (mx < (o.minEdge || 2) || k < 1 || k >= prof.length - 1) { edges.push(null); continue; }
+        const a = prof[k - 1], b = prof[k], c = prof[k + 1], den = a - 2 * b + c, d = den < 0 ? 0.5 * (a - c) / den : 0;
+        const s = -band + (k + d) * step;
+        // which side is darker (the inside of a dark ball, or of a bright one)
+        const Lin = lum(px + nx * (s - 3 * sm - 1.5), py + ny * (s - 3 * sm - 1.5)), Lout = lum(px + nx * (s + 3 * sm + 1.5), py + ny * (s + 3 * sm + 1.5));
+        edges.push({ i, s, x: px + nx * s, y: py + ny * s, wgt: b, Lin, Lout });
+      }
+      const good = edges.filter(Boolean); if (good.length < N * 0.3) return null;
+      // robust fit of the three numbers (Gauss-Newton, Tukey weights)
+      for (let gn = 0; gn < 6; gn++) {
+        const base = coneRing(P.ax, P.ay, P.al, cam, N); if (!base) return null;
+        const res = good.map(e => (e.x - base.pts[e.i][0]) * base.nrm[e.i][0] + (e.y - base.pts[e.i][1]) * base.nrm[e.i][1]);
+        const abs = res.map(Math.abs).sort((a, b) => a - b), mad = abs[abs.length >> 1] * 1.4826, cT = Math.max(0.6, 3 * mad);
+        const wts = res.map((r, k) => { const u = r / cT; return Math.abs(u) < 1 ? (1 - u * u) * (1 - u * u) : 0; });
+        const dP = [0.25, 0.25, 0.25 / cam.f * Math.cos(P.al)], J = [];
+        for (let k = 0; k < 3; k++) {
+          const Q = { ...P }; if (k === 0) Q.ax += dP[0]; else if (k === 1) Q.ay += dP[1]; else Q.al += dP[2];
+          const rg = coneRing(Q.ax, Q.ay, Q.al, cam, N); if (!rg) return null;
+          J.push(good.map((e, m) => (((e.x - rg.pts[e.i][0]) * rg.nrm[e.i][0] + (e.y - rg.pts[e.i][1]) * rg.nrm[e.i][1]) - res[m]) / dP[k]));
+        }
+        const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], bb = [0, 0, 0];
+        good.forEach((e, m) => { const wt = wts[m]; for (let a = 0; a < 3; a++) { bb[a] -= wt * J[a][m] * res[m]; for (let b = 0; b < 3; b++) A[a][b] += wt * J[a][m] * J[b][m]; } });
+        const x = solve3(A, bb); if (!x) break;
+        P = { ax: P.ax + x[0], ay: P.ay + x[1], al: Math.max(1e-4, P.al + x[2]) };
+        if (Math.abs(x[0]) + Math.abs(x[1]) < 0.01 && Math.abs(x[2]) * cam.f < 0.01) break;
+      }
+      const fin = coneRing(P.ax, P.ay, P.al, cam, N);
+      const res = good.map(e => (e.x - fin.pts[e.i][0]) * fin.nrm[e.i][0] + (e.y - fin.pts[e.i][1]) * fin.nrm[e.i][1]);
+      const inl = res.filter(r => Math.abs(r) < Math.max(1, 0.012 * start.r)).length;
+      quality = inl / N; resid = Math.sqrt(res.reduce((s, r) => s + (Math.abs(r) < 3 ? r * r : 9), 0) / res.length);
+    }
+    const fin = coneRing(P.ax, P.ay, P.al, cam, N);
+    const rad = fin.pts.map(p => Math.hypot(p[0] - fin.cx, p[1] - fin.cy)), rMin = Math.min(...rad), rMax = Math.max(...rad);
+    return { ax: P.ax, ay: P.ay, al: P.al, a: fin.a, sinA: Math.sin(P.al), cx: fin.cx, cy: fin.cy, r: Math.sqrt(rMin * rMax), rMin, rMax, pts: fin.pts.map(p => ({ x: p[0], y: p[1] })), edges, quality, resid };
+  }
+  function solve3(A, b) {
+    const M = A.map((r, i) => [...r, b[i]]);
+    for (let c = 0; c < 3; c++) { let p = c; for (let r = c + 1; r < 3; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r; if (Math.abs(M[p][c]) < 1e-12) return null; [M[c], M[p]] = [M[p], M[c]];
+      for (let r = 0; r < 3; r++) if (r !== c) { const k = M[r][c] / M[c][c]; for (let k2 = c; k2 < 4; k2++) M[r][k2] -= k * M[c][k2]; } }
+    return [M[0][3] / M[0][0], M[1][3] / M[1][1], M[2][3] / M[2][2]];
+  }
+
+  return { prep, texture, midTexture, coarse, coarseOutline, verify, localHough, inside, edgeRefine, findJack, jackAt, findBoules, bouleAt, outline, check, textured, colourOutline, circleFit, discScore, groundTexture, downOf, groundLines, groundFromLines, squareness, sphereFit, coneRing };
 })();
 if (typeof module !== 'undefined') module.exports = PQD;
