@@ -234,7 +234,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
     </div>
     <div class="cap"></div>
     <div class="group plain"><button class="row" id="clearHist"><span class="t" style="color:var(--tb)">ล้างประวัติทั้งหมด</span></button></div>
-    <p class="foot">Petanque Lens เวอร์ชัน 1.6</p>
+    <p class="foot">Petanque Lens เวอร์ชัน 1.7</p>
   </section>
 </div>
 
@@ -1730,7 +1730,7 @@ function resultHTML() {
   const tr = b => st.demo && b.truth !== undefined ? ` <span class="v" style="font-size:13px">(${f2(b.truth + (M.toCentre ? st.demo.jack.r : 0))})</span>` : '';
   if (!st.balls.length) return `<div class="cap"></div><div class="group plain"><div class="row"><span class="t">ยังไม่พบลูกเปตอง แตะที่ลูกเพื่อเพิ่ม</span></div></div>${Hnote}`;
   if (st.mode === 'all') return `<div class="cap">${M.toCentre ? 'ระยะจากผิวลูกถึงจุดศูนย์กลางลูกเป้า' : 'ระยะจากขอบลูกเป้าถึงขอบลูก'} · แตะเพื่อเปลี่ยนทีม</div><div class="group">
-    ${M.sorted.map(b => `<button class="row" data-t="${b.idx}"><span class="rk">${b.rank}</span><span class="dot ${b.team || ''}"></span><span class="t">ลูก ${b.idx + 1}<small>${teamName(b.team)}</small></span><span class="num">${dist(b)}</span>${tr(b)}</button>`).join('')}</div>${uncNote()}${Hnote}`;
+    ${M.sorted.map(b => `<button class="row" data-t="${b.idx}"><span class="rk">${b.rank}</span><span class="dot ${b.team || ''}"></span><span class="t">${teamName(b.team)}</span><span class="num">${dist(b)}</span>${tr(b)}</button>`).join('')}</div>${uncNote()}${Hnote}`;
   if (st.mode === 'pair') {
     if (st.sel.length < 2) return `<div class="cap"></div><div class="group plain"><div class="row"><span class="t">แตะลูกที่เถียงกันในภาพ 2 ลูก<small>ลูกแรกเป็นทีม A ลูกที่สองเป็นทีม B · เลือกแล้ว ${st.sel.length}/2</small></span></div></div>${Hnote}`;
     const [a, b] = st.sel.map(i => M.balls[i]), S = [a, b].sort((p, q) => p.edge - q.edge), d = S[1].edge - S[0].edge, ud = Math.hypot(a.unc || 0, b.unc || 0), close = d < Math.max(o.tol, 2 * ud);
@@ -1741,7 +1741,7 @@ function resultHTML() {
   const sc = PQ.score(M.balls.filter(b => !b.outlier)), unk = M.balls.filter(b => !b.team).length;
   if (!sc) return `<div class="cap"></div><div class="group plain"><div class="row"><span class="t">แตะลูกในภาพเพื่อบอกทีมก่อน<small>ไม่ระบุ → ทีม A → ทีม B</small></span></div></div>${Hnote}`;
   return `<div class="cap"></div><div class="group plain"><div class="verdict"><b>ทีม ${sc.lead} ได้ ${sc.pts} แต้ม</b><span>${sc.opp ? `วงประคือระยะของลูกทีม ${sc.opp.team} ที่ใกล้ที่สุด (${f2(sc.opp.edge)} cm)` : 'ยังไม่มีลูกของอีกทีม'}</span></div>
-    ${M.sorted.filter(b => b.team).map(b => `<button class="row" data-t="${b.idx}"><span class="rk">${b.rank}</span><span class="dot ${b.team}"></span><span class="t">ลูก ${b.idx + 1}${b.team === sc.lead && sc.opp && b.edge < sc.opp.edge ? '<span class="tag">ได้แต้ม</span>' : ''}</span><span class="num">${dist(b)}</span></button>`).join('')}</div>
+    ${M.sorted.filter(b => b.team).map(b => `<button class="row" data-t="${b.idx}"><span class="rk">${b.rank}</span><span class="dot ${b.team}"></span><span class="t">${teamName(b.team)}${b.team === sc.lead && sc.opp && b.edge < sc.opp.edge ? '<span class="tag">ได้แต้ม</span>' : ''}</span><span class="num">${dist(b)}</span></button>`).join('')}</div>
     ${unk ? `<p class="foot warn">ยังมี ${unk} ลูกที่ไม่ได้ระบุทีม แตะลูกในภาพเพื่อระบุ</p>` : ''}${uncNote()}${Hnote}`;
 }
 function trialsUpdate() {
@@ -1767,22 +1767,22 @@ ${M.tiltSrc === 'direct' ? `    <div class="cap">2 · ตำแหน่ง 3 �
       <p class="s">ภาพนี้มีลูกเปตองน้อยกว่า 3 ลูก จึงหาพื้นไม่ได้ ลูกขนาดจริง D ที่ดูกว้าง d พิกเซล อยู่ห่างจากเลนส์ตามแนวแกนเลนส์ fD ÷ d จุดศูนย์กลางของลูกเทียบกับกล้องจึงเป็น</p>
       <p class="eq">P = (D ÷ d) × (u − u₀, v − v₀, f)</p>
       <p class="eq">ลูกเป้า P₀ = (${f2(M.J.X)}, ${f2(M.J.Y)}, ${f2(M.J.Z)}) cm</p>
-      ${show.map(b => `<p class="eq">ลูก ${b.idx + 1} P = (${f2(b.X)}, ${f2(b.Y)}, ${f2(b.Z)}) cm</p>`).join('')}</div></div>
+      ${show.map(b => `<p class="eq">ลูก ${b.rank || '?'} P = (${f2(b.X)}, ${f2(b.Y)}, ${f2(b.Z)}) cm</p>`).join('')}</div></div>
     <div class="cap">3 · ${M.toCentre ? 'ระยะจากผิวลูกถึงจุดศูนย์กลางลูกเป้า' : 'ระยะขอบถึงขอบ'}</div><div class="group plain"><div class="calcbox">
       <p class="s">พื้นเรียบ จุดศูนย์กลางของสองลูกจึงสูงต่างกัน r − r₀ เสมอ ไม่ว่ากล้องเอียงเท่าไร ระยะตามพื้นระหว่างจุดศูนย์กลางคือ √(|P − P₀|² − (r − r₀)²)</p>
-      ${show.map(b => `<p class="eq">ลูก ${b.idx + 1}: √(${f2(Math.hypot(b.X - M.J.X, b.Y - M.J.Y, b.Z - M.J.Z))}² − ${f2(b.r - M.J.r)}²) − ${f2(b.r)}${M.toCentre ? '' : ` − ${f2(M.J.r)}`} = ${f2(b.edgeRaw)} cm${b.touch ? ' ค่าน้อยกว่าที่เป็นไปได้ เพราะลูกซ้อนกันไม่ได้ จึงถือว่าชิดกัน' : ''}</p>`).join('')}
+      ${show.map(b => `<p class="eq">ลูก ${b.rank || '?'}: √(${f2(Math.hypot(b.X - M.J.X, b.Y - M.J.Y, b.Z - M.J.Z))}² − ${f2(b.r - M.J.r)}²) − ${f2(b.r)}${M.toCentre ? '' : ` − ${f2(M.J.r)}`} = ${f2(b.edgeRaw)} cm${b.touch ? ' ค่าน้อยกว่าที่เป็นไปได้ เพราะลูกซ้อนกันไม่ได้ จึงถือว่าชิดกัน' : ''}</p>`).join('')}
 ` : `    <div class="cap">2 · ความสูงของกล้องจากขนาดลูก</div><div class="group plain"><div class="calcbox">
       <p class="eq">f = ${st.frImg ? st.frImg.toFixed(3) : o.fr} × ${Math.max(st.w, st.h)} = ${f1(M.f)} พิกเซล${st.frImg ? ' (จากข้อมูลกล้องในไฟล์)' : ''}</p><p class="eq">${M.tiltDeg > 0.05 ? 'H = (f × D ÷ d) × cos φ + D ÷ 2' : 'H = f × D ÷ d + D ÷ 2'}</p>${M.tiltDeg > 0.05 ? `<p class="s">กล้องเอียง ${M.tiltDeg.toFixed(1)}° (${M.tiltSrc === 'sensor' ? 'จากเซนเซอร์' : 'ประมาณจากขนาดลูก'}) φ คือมุมระหว่างเส้นจากเลนส์ถึงลูกกับแนวดิ่ง ลูกแต่ละลูกมี φ ไม่เท่ากัน</p>` : ''}
       <table><tr><th>ลูก</th><th>d (px)</th><th>D (cm)</th><th>H (cm)</th></tr><tr><td>ลูกเป้า</td><td>${f2(2 * J.r)}</td><td>${o.Dj}</td><td>${f1(M.Hs[0])}</td></tr>
-      ${st.balls.map((b, i) => `<tr><td>${i + 1}</td><td>${f2(2 * b.r)}</td><td>${o.Db}</td><td>${f1(M.Hs[i + 1])}</td></tr>`).join('')}</table>
+      ${st.balls.map((b, i) => i).sort((i, k) => (M.balls[i].rank || 99) - (M.balls[k].rank || 99)).map(i => `<tr><td>${M.balls[i].rank || '?'}</td><td>${f2(2 * st.balls[i].r)}</td><td>${o.Db}</td><td>${f1(M.Hs[i + 1])}</td></tr>`).join('')}</table>
       <p class="eq">มัธยฐาน H = ${f1(M.H)} cm</p></div></div>
     <div class="cap">3 · ตำแหน่งจริงบนพื้น</div><div class="group plain"><div class="calcbox">
       ${M.tiltDeg > 0.05 ? '<p class="s">กล้องเอียง จึงหมุนเส้นจากเลนส์ถึงลูกแต่ละลูกให้ตั้งฉากกับพื้นก่อน แล้วหาจุดที่เส้นนั้นอยู่สูงจากพื้นเท่ากับรัศมีของลูก</p>' : '<p class="eq">X = (u − u₀)(H − r) ÷ f , Y = (v − v₀)(H − r) ÷ f</p>'}
       <p class="s">(u₀, v₀) = (${st.w / 2}, ${st.h / 2}) คือกึ่งกลางภาพ · รัศมีจริง r = r′H ÷ (f + r′)</p>
       <p class="eq">ลูกเป้า r = ${f2(M.J.r)} cm (X, Y) = (${f2(M.J.X)}, ${f2(M.J.Y)})</p>
-      ${show.map(b => `<p class="eq">ลูก ${b.idx + 1} r = ${f2(b.r)} cm (X, Y) = (${f2(b.X)}, ${f2(b.Y)})</p>`).join('')}</div></div>
+      ${show.map(b => `<p class="eq">ลูก ${b.rank || '?'} r = ${f2(b.r)} cm (X, Y) = (${f2(b.X)}, ${f2(b.Y)})</p>`).join('')}</div></div>
     <div class="cap">4 · ${M.toCentre ? 'ระยะจากผิวลูกถึงจุดศูนย์กลางลูกเป้า' : 'ระยะขอบถึงขอบ'}</div><div class="group plain"><div class="calcbox">
-      ${show.map(b => `<p class="eq">ลูก ${b.idx + 1}: √[(${f2(b.X)} − ${f2(M.J.X)})² + (${f2(b.Y)} − ${f2(M.J.Y)})²] − ${f2(b.r)}${M.toCentre ? '' : ` − ${f2(M.J.r)}`} = ${f2(b.edgeRaw)} cm${b.touch ? ' ค่าน้อยกว่าที่เป็นไปได้ เพราะลูกซ้อนกันไม่ได้ จึงถือว่าชิดกัน' : ''}</p>`).join('')}
+      ${show.map(b => `<p class="eq">ลูก ${b.rank || '?'}: √[(${f2(b.X)} − ${f2(M.J.X)})² + (${f2(b.Y)} − ${f2(M.J.Y)})²] − ${f2(b.r)}${M.toCentre ? '' : ` − ${f2(M.J.r)}`} = ${f2(b.edgeRaw)} cm${b.touch ? ' ค่าน้อยกว่าที่เป็นไปได้ เพราะลูกซ้อนกันไม่ได้ จึงถือว่าชิดกัน' : ''}</p>`).join('')}
 `}
       <p class="s">ความคลาดเคลื่อน ± คำนวณโดยทำซ้ำ 60 ครั้ง สุ่มจุดบนขอบลูกที่วัดได้ใหม่ และขยายหรือหดขอบทั้งวงประมาณ ± 0.3 พิกเซล${st.frImg || st.tilt || st.demo ? '' : ' และค่า f ที่ไม่รู้แน่นอน'}${st.tilt ? ' และมุมจากเซนเซอร์ ± 0.7°' : ''} แล้วหาส่วนเบี่ยงเบนมาตรฐานของระยะที่ได้</p>
       <p class="s">นับแต้ม: ลูกอยู่ในวงเมื่อ (X − X₀)² + (Y − Y₀)² น้อยกว่ารัศมีของวงยกกำลังสอง</p></div></div>`;
@@ -1864,7 +1864,7 @@ function openEditor(which) {
   const al = Math.atan2(cone.sinA, cone.cosA);
   // the magnified view stays put; the outline moves and grows on top of it
   ed = { which, k, src, f, u0, v0, a: cone.a.slice(), a0: cone.a.slice(), al, al0: al, vx: c.cx, vy: c.cy, view: c.r * 2.2 };
-  $('edTitle').textContent = which === 'jack' ? 'ปรับขอบลูกเป้า' : `ปรับขอบลูก ${which + 1}`;
+  $('edTitle').textContent = which === 'jack' ? 'ปรับขอบลูกเป้า' : `ปรับขอบลูก ${M && M.balls[which] && M.balls[which].rank || ''}`.trim();
   $('edDel').hidden = which === 'jack';
   $('edR').value = 500; $('edSheet').hidden = false; drawEditor();
 }
