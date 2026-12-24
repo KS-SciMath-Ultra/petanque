@@ -3,15 +3,15 @@ plugins {
 }
 
 android {
-    namespace 'com.supachaijapol.petanque'
+    namespace 'com.petanquelens.app'
     compileSdk 34
 
     defaultConfig {
-        applicationId 'com.supachaijapol.petanque'
+        applicationId 'com.petanquelens.app'
         minSdk 24
         targetSdk 34
-        versionCode 3
-        versionName '1.4'
+        versionCode 4
+        versionName '1.5'
     }
 
     buildTypes {

@@ -1,4 +1,4 @@
-package com.supachaijapol.petanque;
+package com.petanquelens.app;
 
 import android.Manifest;
 import android.app.Activity;
@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
 
     static final String HOST = "appassets.androidplatform.net";
     static final String START_URL = "https://" + HOST + "/index.html";
-    static final String LIVE_HOST = "supachaijapolswu-pixel.github.io";
+    static final String LIVE_HOST = "ks-scimath-ultra.github.io";
     static final String LIVE_URL = "https://" + LIVE_HOST + "/petanque/";
     private static final int REQ_FILE = 1;
     private static final int REQ_CAMERA = 2;
