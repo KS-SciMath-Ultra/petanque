@@ -234,7 +234,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
     </div>
     <div class="cap"></div>
     <div class="group plain"><button class="row" id="clearHist"><span class="t" style="color:var(--tb)">ล้างประวัติทั้งหมด</span></button></div>
-    <p class="foot">Petanque Lens เวอร์ชัน 1.5</p>
+    <p class="foot">Petanque Lens เวอร์ชัน 1.6</p>
   </section>
 </div>
 
@@ -333,6 +333,9 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
 /*CORE*/
 </script>
 <script>
+/*DETECT*/
+</script>
+<script>
 /*SCENE*/
 </script>
 <script>
@@ -376,13 +379,56 @@ function setImage(src, demo, restore) {
   show('result'); $('busy').hidden = false; msg = ''; draw();
   setTimeout(() => {
     st.P = PQ.prepare({ w, h, data: c.getContext('2d').getImageData(0, 0, w, h).data });
+    prepField(c);
     if (restore) { st.jack = restore.jack; st.balls = restore.balls; st.mode = restore.mode || 'all'; st.sel = restore.sel || []; fitView(); msg = ''; }
     else if (st.calib) { msg = 'แตะที่ลูกเปตองที่ใช้ปรับเทียบ'; }
-    else { st.jack = aimHint ? PQ.jackAt(st.P, w / 2, h / 2) : null; aimHint = false; if (!st.jack) st.jack = PQ.findJack(st.P); if (st.jack) findBalls(); else { st.tool = 'jack'; msg = 'หาลูกเป้าไม่เจอ แตะที่ลูกเป้า 1 ครั้ง'; } }
+    else { st.jack = findJackAny(aimHint); aimHint = false; if (st.jack) findBalls(); else { st.tool = 'jack'; msg = 'หาลูกเป้าไม่เจอ แตะที่ลูกเป้า 1 ครั้ง'; } }
     $('busy').hidden = true; update();
   }, 30);
 }
 const R = () => st.jack.r * opt().Db / opt().Dj;
+// ---------- real ground (grass, soil, gravel): the field detector (detect2.js) ----------
+// It works on a copy of the photo at most 1000 px across (st.D, st.dk = its pixels per work pixel). On smooth ground
+// (tiles, concrete, the demo scenes) the earlier edge-based detector of the core is used as before.
+function prepField(c) {
+  const dk = Math.min(1, 1000 / Math.max(c.width, c.height)), dc = document.createElement('canvas');
+  dc.width = Math.round(c.width * dk); dc.height = Math.round(c.height * dk);
+  const g = dc.getContext('2d', { willReadFrequently: true }); g.drawImage(c, 0, 0, dc.width, dc.height);
+  st.D = PQD.prep({ w: dc.width, h: dc.height, data: g.getImageData(0, 0, dc.width, dc.height).data }); st.dk = dc.width / c.width; st.rough = null;
+}
+const fromD = b => b && { ...b, cx: b.cx / st.dk, cy: b.cy / st.dk, r: b.r / st.dk, pts: b.pts ? b.pts.map(p => ({ x: p.x / st.dk, y: p.y / st.dk })) : null };
+const toD = b => ({ cx: b.cx * st.dk, cy: b.cy * st.dk, r: b.r * st.dk });
+// is the ground full of fine detail? (median texture over the picture, measured at the scale of a boule)
+function isRough(Rk) { PQD.texture(st.D, Rk || 0.035 * Math.max(st.D.w, st.D.h)); return PQD.textured(st.D) > 1.7; }
+function findJackAny(aim) {
+  let j = aim ? PQD.jackAt(st.D, st.D.w / 2, st.D.h / 2) : null;
+  if (!j) j = PQD.findJack(st.D, { aim });
+  if (j) return { ...fromD(j), auto: true };
+  if (isRough()) return null;   // on grass or gravel the edge-based search mistakes shoes and stones for the jack
+  return (aim ? PQ.jackAt(st.P, st.w / 2, st.h / 2) : null) || PQ.findJack(st.P);
+}
+function jackAtAny(x, y) {
+  const j = PQD.jackAt(st.D, x * st.dk, y * st.dk);
+  if (j) return fromD(j);
+  return st.rough ? null : PQ.jackAt(st.P, x, y);
+}
+// outline again on the full-size photo, cut out around the ball and scaled so that its radius is at most 90 px
+function refineTex(c, isJack) {
+  if (!c) return c;
+  try {
+    const src = st.src || st.work, k = (src.width || src.videoWidth) / st.w, rf = c.r * k, q = Math.min(1, 90 / rf);
+    const half = Math.ceil(rf * q * 1.75) + 4, size = 2 * half, fx = c.cx * k, fy = c.cy * k, sx = fx - half / q, sy = fy - half / q;
+    const cc = document.createElement('canvas'); cc.width = size; cc.height = size;
+    const g = cc.getContext('2d', { willReadFrequently: true }); g.drawImage(src, sx, sy, size / q, size / q, 0, 0, size, size);
+    const D = PQD.prep({ w: size, h: size, data: g.getImageData(0, 0, size, size).data });
+    let f;
+    if (isJack) { f = PQD.jackAt(D, half, half); if (f && (Math.hypot(f.cx - half, f.cy - half) > 0.4 * rf * q || Math.abs(f.r - rf * q) > 0.25 * rf * q)) f = null; }
+    else { PQD.texture(D, rf * q); f = PQD.check(D, PQD.outline(D, half, half, rf * q, rf * q, true), true); if (f && (Math.hypot(f.cx - half, f.cy - half) > 0.25 * rf * q || Math.abs(f.r - rf * q) > 0.15 * rf * q)) f = null; }
+    if (!f || !f.pts || f.pts.length < 12) return c;
+    const W = v => v / q / k;
+    return { ...c, cx: (sx + f.cx / q) / k, cy: (sy + f.cy / q) / k, r: W(f.r), pts: f.pts.map(p => ({ x: (sx + p.x / q) / k, y: (sy + p.y / q) / k })), full: true };
+  } catch (e) { return c; }
+}
 // the picture is searched at a reduced size; each ball's outline is then measured again on the full-size photo,
 // where one pixel is smaller, so the outline points (and everything computed from them) are more precise
 function refineFull(c, isJack) {
@@ -404,8 +450,17 @@ function refineFull(c, isJack) {
 }
 function findBalls() {
   st.ground = null;
-  st.jack = refineFull(st.jack, true);
-  st.balls = PQ.findBoules(st.P, R(), st.jack).map(b => refineFull({ cx: b.cx, cy: b.cy, r: b.r, pts: b.pts, team: null }));
+  st.rough = isRough(R() * st.dk);
+  if (st.rough) {
+    st.jack = refineTex(st.jack, true);
+    st.balls = PQD.findBoules(st.D, R() * st.dk, toD(st.jack)).map(b => refineTex({ ...fromD(b), team: null }));
+  } else {
+    st.jack = refineFull(st.jack, true);
+    st.balls = PQ.findBoules(st.P, R(), st.jack).map(b => refineFull({ cx: b.cx, cy: b.cy, r: b.r, pts: b.pts, team: null }));
+    // ground with some fine detail (sand, worn grass): also boules that only the field detector sees
+    PQD.findBoules(st.D, R() * st.dk, toD(st.jack)).map(fromD).filter(b => !st.balls.some(o => Math.hypot(o.cx - b.cx, o.cy - b.cy) < 0.8 * (o.r + b.r)))
+      .forEach(b => st.balls.push(refineTex({ ...b, team: null })));
+  }
   st.balls.sort((a, b) => Math.hypot(a.cx - st.jack.cx, a.cy - st.jack.cy) - Math.hypot(b.cx - st.jack.cx, b.cy - st.jack.cy));
   dropNonBoules();
   st.sel = [];
@@ -633,7 +688,7 @@ cv.addEventListener('click', e => {
     else msg = 'หาลูกตรงนี้ไม่เจอ ลองแตะกลางลูก';
     return update();
   }
-  if (st.tool === 'jack') { const j = PQ.jackAt(st.P, x, y); if (j) { st.jack = j; st.tool = null; findBalls(); } else msg = 'ตรงนี้ไม่เหมือนลูกเป้า ลองแตะกลางลูกเป้า'; return update(); }
+  if (st.tool === 'jack') { const j = jackAtAny(x, y); if (j) { st.jack = j; st.tool = null; findBalls(); } else msg = 'ตรงนี้ไม่เหมือนลูกเป้า ลองแตะกลางลูกเป้า'; return update(); }
   if (!st.jack) return;
   const hit = st.balls.findIndex(b => Math.hypot(b.cx - x, b.cy - y) < b.r * 1.15);
   if (st.tool === 'edit') { const onJack = Math.hypot(st.jack.cx - x, st.jack.cy - y) < st.jack.r * 1.3; if (onJack) return openEditor('jack'); if (hit >= 0) return openEditor(hit); msg = 'แตะที่ลูกที่ต้องการปรับขอบ'; return update(); }
@@ -647,9 +702,12 @@ cv.addEventListener('click', e => {
     } else b.team = b.team === null ? 'A' : b.team === 'A' ? 'B' : null;
     return update();
   }
-  const f = PQ.bouleAt(st.P, x, y, R());
-  if (f && !st.balls.some(b => Math.hypot(b.cx - f.cx, b.cy - f.cy) < (b.r + f.r) * 0.85) && Math.hypot(f.cx - st.jack.cx, f.cy - st.jack.cy) > f.r) { st.balls.push({ ...refineFull({ cx: f.cx, cy: f.cy, r: f.r, pts: f.pts, team: null }), tapped: true }); msg = 'เพิ่มลูกแล้ว'; }
-  else msg = 'ตรงนี้ไม่พบลูกเปตอง ลองแตะกลางลูก';
+  // a tap adds a boule only where there really is one: a round, smooth, shiny ball of about the right size (not
+  // bare ground, a stone or a shoe)
+  if (st.rough === null) st.rough = isRough(R() * st.dk);
+  const fD = () => fromD(PQD.bouleAt(st.D, x * st.dk, y * st.dk, R() * st.dk, toD(st.jack))), f = st.rough ? fD() : PQ.bouleAt(st.P, x, y, R()) || fD();
+  if (f && !st.balls.some(b => Math.hypot(b.cx - f.cx, b.cy - f.cy) < (b.r + f.r) * 0.85) && Math.hypot(f.cx - st.jack.cx, f.cy - st.jack.cy) > f.r) { st.balls.push({ ...(f.metal ? refineTex({ ...f, team: null }) : refineFull({ cx: f.cx, cy: f.cy, r: f.r, pts: f.pts, team: null })), tapped: true }); msg = 'เพิ่มลูกแล้ว'; }
+  else msg = f ? 'ลูกนี้มีอยู่แล้ว' : 'ตรงนี้ไม่พบลูกเปตอง ลองแตะกลางลูก';
   update();
 });
 document.addEventListener('click', e => {
