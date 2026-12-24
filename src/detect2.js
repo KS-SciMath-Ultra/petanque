@@ -906,6 +906,285 @@ const PQD = (() => {
     return [M[0][3] / M[0][0], M[1][3] / M[1][1], M[2][3] / M[2][2]];
   }
 
-  return { prep, texture, midTexture, coarse, coarseOutline, verify, localHough, inside, edgeRefine, findJack, jackAt, findBoules, bouleAt, outline, check, textured, colourOutline, circleFit, discScore, groundTexture, downOf, groundLines, groundFromLines, squareness, sphereFit, coneRing };
+
+  // ---- the exact outline of a ball, as the camera saw it (blur-proof) ----
+  // Along N rays from the middle of the ball the colour is projected onto the line from the ball's own colour B to the
+  // ground's colour G:  p = (c - B)·(G - B) / |G - B|²,  so p = 0 on the ball and p = 1 on the ground. The outline is the
+  // steepest point of the rise of p from the ball to the ground. Blur spreads the rise over a few pixels but does not move
+  // its steepest point (for a symmetric blur, the steepest point is the half-way point), so the outline is found to a
+  // fraction of a pixel even in a blurred picture. The rise is taken, not a fall: a steel ball's dark rim makes a fall
+  // from its bright middle that is not the edge. Of the clear rises along a ray, the outermost sharp one is the ball's
+  // edge; rays that end in a shadow give points outside the ball, which the robust fit below leaves out.
+  function samp3(img) {
+    const { w, h, ch } = img;
+    return (x, y, out) => {
+      if (!(x >= 0 && y >= 0 && x < w - 1.001 && y < h - 1.001)) return false;
+      const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, i = y0 * w + x0, a = (1 - fx) * (1 - fy), b = fx * (1 - fy), c = (1 - fx) * fy, d = fx * fy;
+      for (let k = 0; k < 3; k++) { const C = ch[k]; out[k] = C[i] * a + C[i + 1] * b + C[i + w] * c + C[i + w + 1] * d; }
+      return true;
+    };
+  }
+  function medianOf(A) { if (!A.length) return NaN; const B = A.slice().sort((a, b) => a - b); return B[B.length >> 1]; }
+  function refColours(img, cx, cy, r) {
+    const at = samp3(img), c = [0, 0, 0], g = [[], [], []], b = [[], [], []];
+    for (let k = 0; k < 96; k++) { const t = 2 * Math.PI * k / 96, cs = Math.cos(t), sn = Math.sin(t);
+      for (const f of [1.6, 1.75, 1.9]) if (at(cx + f * r * cs, cy + f * r * sn, c)) for (let j = 0; j < 3; j++) g[j].push(c[j]);
+      // the ball's colour is taken from its rim, just inside the edge: that is what the edge separates from the ground (the
+      // middle of a steel ball can be as bright as grey gravel, while its rim is darker)
+      for (const f of [0.72, 0.8, 0.88]) if (at(cx + f * r * cs, cy + f * r * sn, c)) for (let j = 0; j < 3; j++) b[j].push(c[j]); }
+    if (g[0].length < 40 || b[0].length < 40) return null;
+    return { G: g.map(medianOf), B: b.map(medianOf) };
+  }
+  // one ray: where p rises from the ball's level to the ground's. win: [s0, s1] along the ray (pixels from cx, cy)
+  function rayEdge(at, cx, cy, t, s0, s1, ref, r, strict, all) {
+    const cs = Math.cos(t), sn = Math.sin(t), ds = Math.max(0.2, r / 260), n = Math.floor((s1 - s0) / ds) + 1;
+    if (n < 8) return null;
+    const off = Math.min(2, Math.max(0.6, r / 60)), c = [0, 0, 0], u = ref.u, nu2 = ref.nu2, B = ref.B, p = new Float32Array(n);
+    for (let j = 0; j < n; j++) {
+      const s = s0 + j * ds; let v = 0, m = 0;
+      for (const o of [-off, 0, off]) if (at(cx + s * cs - o * sn, cy + s * sn + o * cs, c)) { v += ((c[0] - B[0]) * u[0] + (c[1] - B[1]) * u[1] + (c[2] - B[2]) * u[2]) / nu2; m++; }
+      p[j] = m ? v / m : NaN;
+    }
+    for (let j = 0; j < n; j++) if (Number.isNaN(p[j])) p[j] = j ? p[j - 1] : 0;
+    // smooth a little (Gaussian) and differentiate
+    const sg = Math.max(0.7, 0.01 * r) / ds, R = Math.ceil(2.5 * sg), ker = []; let ks = 0;
+    for (let i = -R; i <= R; i++) { const v = Math.exp(-i * i / (2 * sg * sg)); ker.push(v); ks += v; }
+    const q = new Float32Array(n);
+    for (let j = 0; j < n; j++) { let v = 0; for (let i = -R; i <= R; i++) v += ker[i + R] * p[Math.min(n - 1, Math.max(0, j + i))]; q[j] = v / ks; }
+    const d = new Float32Array(n); for (let j = 1; j < n - 1; j++) d[j] = (q[j + 1] - q[j - 1]) / 2;
+    const wv = Math.max(1.5, 0.03 * r) / ds, inA = Math.round(0.2 * r / ds), outB = Math.round(0.12 * r / ds);
+    const mean = (a, b) => { a = Math.max(0, Math.round(a)); b = Math.min(n - 1, Math.round(b)); let v = 0, m = 0; for (let j = a; j <= b; j++) { v += q[j]; m++; } return m ? v / m : NaN; };
+    const cand = [];
+    for (let j = 2; j < n - 2; j++) {
+      if (!(d[j] > 0 && d[j] >= d[j - 1] && d[j] > d[j + 1])) continue;
+      const pin = mean(j - inA, j - wv), pout = mean(j + wv, j + Math.max(wv + 2, outB));
+      if (Number.isNaN(pin) || Number.isNaN(pout)) continue;
+      const jump = pout - pin;
+      if (jump < (strict ? 0.3 : 0.2) || pout < (strict ? 0.45 : 0.35) || pin > (strict ? 0.5 : 0.6)) continue;
+      cand.push({ j, d: d[j], pin, pout, jump });
+    }
+    if (!cand.length) return null;
+    const dm = Math.max(...cand.map(c => c.d));
+    const mk = pick => {
+      const j = pick.j, den = d[j - 1] - 2 * d[j] + d[j + 1], dl = den < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (d[j - 1] - d[j + 1]) / den)) : 0, s = s0 + (j + dl) * ds;
+      // how much like the ground the outside is, close to the edge (a shadow or the dark gap under the ball is not)
+      const near = mean(j + wv, j + wv + Math.max(2, 0.06 * r / ds));
+      return { x: cx + s * cs, y: cy + s * sn, s, t, w: pick.d * ds * pick.jump, pin: pick.pin, pout: pick.pout, near, sharp: pick.d * ds * r };
+    };
+    const strong = cand.filter(c => c.d >= 0.25 * dm).sort((a, b) => b.j - a.j);
+    // all clear rises (outermost first) when asked; otherwise the outermost sharp one
+    if (all) return strong.map(mk);
+    return mk(cand.filter(c => c.d >= 0.5 * dm).sort((a, b) => b.j - a.j)[0]);
+  }
+  // ellipse through points, robust (Tukey weights): centre, mean radius R, and the stretch e along angle phi
+  // (semi-axes R(1 + e), R(1 - e)); the residual is the distance from the ellipse along the line to its centre
+  function solveN(A, b) {
+    const n = b.length, M = A.map((r, i) => [...r, b[i]]);
+    for (let c = 0; c < n; c++) { let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r; if (Math.abs(M[p][c]) < 1e-12) return null; [M[c], M[p]] = [M[p], M[c]];
+      for (let r = 0; r < n; r++) if (r !== c) { const k = M[r][c] / M[c][c]; for (let k2 = c; k2 <= n; k2++) M[r][k2] -= k * M[c][k2]; } }
+    return M.map((r, i) => r[n] / r[i]);
+  }
+  function ellRad(P, x, y) {
+    const dx = x - P[0], dy = y - P[1], rho = Math.hypot(dx, dy), ex = P[3], ey = P[4], e = Math.hypot(ex, ey), ph = 0.5 * Math.atan2(ey, ex);
+    const a = P[2] * (1 + e), b = P[2] * (1 - e), t = Math.atan2(dy, dx) - ph, ct = Math.cos(t), st = Math.sin(t);
+    return rho - a * b / Math.sqrt(b * b * ct * ct + a * a * st * st);
+  }
+  function fitEll(pts, P0, free) {
+    let P = P0.slice(), sig = null;
+    const np = free ? 5 : 3;
+    for (let it = 0; it < 14; it++) {
+      const e = pts.map(p => ellRad(P, p.x, p.y)), ae = e.map(Math.abs).sort((a, b) => a - b);
+      const s = Math.max(0.12, 1.4826 * ae[ae.length >> 1]); sig = s;
+      const c = 4.685 * s, W = e.map((v, i) => { const u = v / c; return Math.abs(u) < 1 ? (1 - u * u) ** 2 * (pts[i].w || 1) : 0; });
+      const A = Array.from({ length: np }, () => new Array(np).fill(0)), g = new Array(np).fill(0), hstep = [0.01, 0.01, 0.01, 1e-4, 1e-4];
+      for (let i = 0; i < pts.length; i++) {
+        if (!W[i]) continue;
+        const J = [];
+        for (let k = 0; k < np; k++) { const Q = P.slice(); Q[k] += hstep[k]; J.push((ellRad(Q, pts[i].x, pts[i].y) - e[i]) / hstep[k]); }
+        for (let a = 0; a < np; a++) { g[a] += W[i] * J[a] * e[i]; for (let b = 0; b < np; b++) A[a][b] += W[i] * J[a] * J[b]; }
+      }
+      for (let k = 0; k < np; k++) A[k][k] *= 1.0001;
+      const dP = solveN(A, g.map(v => -v)); if (!dP) break;
+      let mv = 0; for (let k = 0; k < np; k++) { P[k] += dP[k]; mv = Math.max(mv, Math.abs(dP[k]) / (k < 3 ? 1 : 0.01)); }
+      if (Math.hypot(P[3], P[4]) > 0.35) { const k = 0.35 / Math.hypot(P[3], P[4]); P[3] *= k; P[4] *= k; }
+      if (mv < 0.002 && it > 3) break;
+    }
+    const e = pts.map(p => ellRad(P, p.x, p.y));
+    return { P, e, sig };
+  }
+  // The ellipse that most edge points lie on, to a fraction of a pixel (RANSAC): ellipses through five points from
+  // different parts of the outline are tried, and the one with the most points within tol of it wins. A run of points
+  // along a shadow touching the ball, or along a tile joint, lies off every ellipse of the ball and loses.
+  function conic5(Q) {   // x² + Bxy + Cy² + Dx + Ey + F = 0 through five points
+    const A = Q.map(p => [p.x * p.y, p.y * p.y, p.x, p.y, 1]), b = Q.map(p => -p.x * p.x), s = solveN(A, b);
+    return s && s[1] - s[0] * s[0] / 4 > 0 ? s : null;
+  }
+  function conicParams(c, x0, y0, sc) {  // conic in normalised coordinates -> [cx, cy, R, ex, ey] in pixels
+    const [B, C, D, E, F] = c, det = C - B * B / 4, ux = (B * E / 2 - C * D) / (2 * det), uy = (B * D / 2 - E) / (2 * det);
+    const Q0 = ux * ux + B * ux * uy + C * uy * uy + D * ux + E * uy + F; if (!(Q0 < 0)) return null;
+    const tr = 1 + C, dd = Math.sqrt(Math.max(0, (1 - C) * (1 - C) + B * B)), l1 = (tr - dd) / 2, l2 = (tr + dd) / 2;
+    if (!(l1 > 0)) return null;
+    const a = Math.sqrt(-Q0 / l1), bq = Math.sqrt(-Q0 / l2), ph = 0.5 * Math.atan2(B, 1 - C) + Math.PI / 2;
+    const R = (a + bq) / 2 * sc, e = (a - bq) / (a + bq);
+    return [x0 + ux * sc, y0 + uy * sc, R, e * Math.cos(2 * ph), e * Math.sin(2 * ph)];
+  }
+  // rays: [[candidate points of ray 0], [of ray 1], ...]; one candidate per ray at most is on the ball's outline
+  function ransacEll(rays, P0, tol, iters) {
+    rays = rays.filter(L => L.length); const n = rays.length; if (n < 12) return null;
+    const x0 = P0[0], y0 = P0[1], sc = P0[2]; let seed = 12345;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    let best = null, bestS = -1;
+    for (let it = 0; it < (iters || 400); it++) {
+      const off = rnd(), pick = [];
+      for (let k = 0; k < 5; k++) { const L = rays[Math.min(n - 1, Math.floor(((k + off + 0.6 * (rnd() - 0.5)) / 5 % 1 + 1) % 1 * n))]; pick.push(L[Math.floor(rnd() * L.length)]); }
+      const c = conic5(pick.map(p => ({ x: (p.x - x0) / sc, y: (p.y - y0) / sc }))); if (!c) continue;
+      const P = conicParams(c, x0, y0, sc); if (!P || P[2] < 0.6 * sc || P[2] > 1.5 * sc || Math.hypot(P[3], P[4]) > 0.3) continue;
+      let S = 0; for (const L of rays) { for (const p of L) if (Math.abs(ellRad(P, p.x, p.y)) < tol) { S++; break; } }
+      if (S > bestS) { bestS = S; best = P; }
+    }
+    return best && { P: best, count: bestS, n };
+  }
+  // img: crop { w, h, ch }, start { cx, cy, r } in the crop. Returns the outline as a free ellipse plus its points.
+  function silhouette(img, start, o = {}) {
+    const N = o.N || 256, r = start.r, at = samp3(img);
+    let cx = start.cx, cy = start.cy;
+    const ref = refColours(img, cx, cy, r); if (!ref) return null;
+    const u = ref.G.map((g, k) => g - ref.B[k]), nu2 = u[0] * u[0] + u[1] * u[1] + u[2] * u[2];
+    if (Math.sqrt(nu2) < (o.minContrast || 14)) return null;
+    Object.assign(ref, { u, nu2 });
+    const lo = o.lo || 0.62, hi = o.hi || 1.42;
+    let pts = [];
+    for (let k = 0; k < N; k++) { const e = rayEdge(at, cx, cy, 2 * Math.PI * k / N, lo * r, hi * r, ref, r, true); if (e) pts.push(e); }
+    if (pts.length < 0.3 * N) return null;
+    // first a circle (robust: a shadow touching one side gives a run of points well outside the ball, which a circle,
+    // unlike a free ellipse, cannot bend to follow), then passes close to the curve found
+    let F = fitEll(pts, [cx, cy, medianOf(pts.map(p => p.s)), 0, 0], false);
+    // the ball's and the ground's colours again, from the circle found (a better middle and size than the start)
+    { const r2 = refColours(img, F.P[0], F.P[1], F.P[2]); if (r2) { const u2 = r2.G.map((g, k) => g - r2.B[k]), n2 = u2[0] * u2[0] + u2[1] * u2[1] + u2[2] * u2[2]; if (Math.sqrt(n2) >= (o.minContrast || 14)) Object.assign(ref, r2, { u: u2, nu2: n2 }); } }
+    const clean = p => p.near >= 0.8 && p.pin <= 0.3, fair = p => p.near >= 0.65 && p.pin <= 0.45;
+    let lastRays = null;
+    for (let pass = 0; pass < 3; pass++) {
+      // the band around the curve: wide enough for a ball stretched by a wide lens (up to 1.25 : 1) around the circle
+      // of the first pass, then close. Every clear rise in the band is kept: one of them is the ball's edge.
+      const P = F.P, band = pass === 0 ? Math.max(3, 0.12 * P[2]) : Math.max(2.5, 0.05 * P[2]), rays = [];
+      for (let k = 0; k < N; k++) {
+        const t = 2 * Math.PI * k / N, Re = P[2] - ellRad(P, P[0] + P[2] * Math.cos(t), P[1] + P[2] * Math.sin(t));
+        const L = rayEdge(at, P[0], P[1], t, Math.max(0.3 * r, Re - band), Re + band, ref, r, false, true); rays.push(L || []);
+      }
+      if (rays.filter(L => L.length).length < 0.3 * N) break;
+      // the clean part of the outline: where the outside right next to the edge is the ground itself (not a shadow, not
+      // the dark gap under the ball on the side facing the middle of the picture) and the inside is the ball (not a
+      // bright reflection of the ground on its rim). Those parts give edges a pixel or two off.
+      const angCov = R2 => R2.filter(L => L.length).length / N;
+      let use = rays.map(L => L.filter(clean));
+      if (angCov(use) < 0.45) use = rays.map(L => L.filter(fair));
+      if (angCov(use) < 0.45) use = rays;
+      const rs = ransacEll(use, F.P, Math.max(0.6, 0.009 * F.P[2]), 400);
+      const P2 = rs && rs.count >= 0.35 * rs.n ? rs.P : F.P, tol2 = rs ? Math.max(1.2, 0.02 * F.P[2]) : band;
+      // on each ray the rise closest to that ellipse
+      const keep = [];
+      use.forEach(L => { let b = null, bd = tol2; L.forEach(p => { const e = Math.abs(ellRad(P2, p.x, p.y)); if (e < bd) { bd = e; b = p; } }); if (b) keep.push(b); });
+      if (keep.length < 24) break;
+      F = fitEll(keep, P2, true); pts = keep; lastRays = use;
+    }
+    // points kept: the clean ones, less those far from the ellipse (the ellipse itself is only a guide where the clean part
+    // of the outline is short: the cone of the sphere, fitted later with the camera's focal length, is the real shape)
+    const P = F.P, sig = F.sig, inl = pts.filter((p, i) => Math.abs(F.e[i]) < Math.max(4 * sig, 2.5));
+    const bins = new Array(36).fill(0); inl.forEach(p => { bins[Math.floor(((Math.atan2(p.y - P[1], p.x - P[0]) + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI) * 36) % 36] = 1; });
+    const cov = bins.reduce((a, b) => a + b, 0) / 36, rms = Math.sqrt(inl.reduce((s, p) => s + ellRad(P, p.x, p.y) ** 2, 0) / Math.max(1, inl.length));
+    const e = Math.hypot(P[3], P[4]), phi = 0.5 * Math.atan2(P[4], P[3]);
+    return { cx: P[0], cy: P[1], R: P[2], a: P[2] * (1 + e), b: P[2] * (1 - e), phi, e, r: P[2] * Math.sqrt(1 - e * e), pts: inl.map(p => ({ x: p.x, y: p.y, w: p.w, near: p.near, pin: p.pin })), all: o.debug ? pts.map((p, i) => ({ x: p.x, y: p.y, near: p.near, pin: p.pin, pout: p.pout, e: F.e[i] })) : undefined, rays: lastRays && lastRays.map(L => L.map(p => ({ x: p.x, y: p.y }))), n: pts.length, inl: inl.length / N, cov, rms, sig,
+      contrast: Math.sqrt(nu2), G: ref.G, B: ref.B, sharp: medianOf(inl.map(p => p.sharp)) };
+  }
+  // ---- the camera's focal length from the balls themselves ----
+  // A sphere's outline is the cut of a cone (its tip at the lens) by the picture: the farther the ball is from the middle
+  // of the picture, the more it is stretched along the line to the middle, by 1 / cos θ. How much it is stretched, for its
+  // place in the picture, depends on f: a short lens stretches more. So f is the value for which cones fit the outlines of
+  // all balls best. For one value of f each ball's cone (direction and angle) is fitted to its points by Gauss-Newton on
+  // the distance of each point from the cone's outline (a conic: (q·a)² = cos²α |q|², q the ray of the point).
+  function coneDist(ax, ay, al, f, u0, v0, x, y) {
+    const a0 = (ax - u0) / f, a1 = (ay - v0) / f, m = Math.hypot(a0, a1, 1), A = [a0 / m, a1 / m, 1 / m], c2 = Math.cos(al) ** 2;
+    const q = [(x - u0) / f, (y - v0) / f, 1], qa = q[0] * A[0] + q[1] * A[1] + q[2] * A[2], qq = q[0] * q[0] + q[1] * q[1] + 1;
+    const Q = qa * qa - c2 * qq, gx = (2 * qa * A[0] - 2 * c2 * q[0]) / f, gy = (2 * qa * A[1] - 2 * c2 * q[1]) / f;
+    return -Q / (Math.hypot(gx, gy) || 1e-12);   // positive outside
+  }
+  function coneFitPts(pts, f, u0, v0, start) {
+    // start: the axis point at the outline's middle, α from the outline's width across (f·tan α / cos θ)
+    const th = Math.atan(Math.hypot(start.cx - u0, start.cy - v0) / f), rb = start.b || start.r;
+    let P = [start.cx, start.cy, Math.atan(rb * Math.cos(th) / f)], sig = 1, lam = 1e-3;
+    const evalE = Q => pts.map(p => coneDist(Q[0], Q[1], Q[2], f, u0, v0, p.x, p.y));
+    let e = evalE(P);
+    const robCost = (E, c) => E.reduce((t, v) => { const u = v / c; return t + (Math.abs(u) < 1 ? 1 - (1 - u * u) ** 3 : 1); }, 0);
+    for (let it = 0; it < 20; it++) {
+      const ae = e.map(Math.abs).sort((a, b) => a - b);
+      sig = Math.max(0.1, 1.4826 * ae[ae.length >> 1]);
+      const c = it < 4 ? Math.max(8, 4.685 * sig) : Math.max(1.2, 4.685 * sig);
+      const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], g = [0, 0, 0], hs = [0.01, 0.01, 1e-6];
+      for (let i = 0; i < pts.length; i++) {
+        const uu = e[i] / c; if (Math.abs(uu) >= 1) continue; const W = (1 - uu * uu) ** 2;
+        const J = [0, 1, 2].map(k => { const Q = P.slice(); Q[k] += hs[k]; return (coneDist(Q[0], Q[1], Q[2], f, u0, v0, pts[i].x, pts[i].y) - e[i]) / hs[k]; });
+        for (let a = 0; a < 3; a++) { g[a] += W * J[a] * e[i]; for (let b = 0; b < 3; b++) A[a][b] += W * J[a] * J[b]; }
+      }
+      let done = false;
+      for (let tries = 0; tries < 6; tries++) {
+        const Al = A.map((r, a) => r.map((v, b) => a === b ? v * (1 + lam) : v)), d = solveN(Al, g.map(v => -v));
+        if (!d) { lam *= 10; continue; }
+        const Q = P.map((v, k) => v + d[k]), e2 = evalE(Q);
+        if (robCost(e2, c) <= robCost(e, c)) { P = Q; e = e2; lam = Math.max(1e-6, lam / 5); done = Math.abs(d[0]) + Math.abs(d[1]) < 0.002 && Math.abs(d[2]) < 1e-7; break; }
+        lam *= 10;
+      }
+      if (done && it > 5) break;
+    }
+    // robust cost with a fixed scale (2 pixels) so that costs at different f compare
+    return { P, e, cost: e.reduce((t, v) => t + Math.min(v * v, 4), 0), sig };
+  }
+  // With the focal length known, the outline of each ball is chosen again: of the rises found along each ray, the ones
+  // that lie on one sphere's cone (RANSAC: cones through three rays at a time, the cone with the most rays within tol
+  // wins). A sphere's outline has only three free numbers once f is known (direction and size), so it cannot bend to
+  // take in a shadow or a joint touching the ball, as a free ellipse (five numbers) can.
+  function coneRansac(rays, f, u0, v0, o = {}) {
+    const R = rays.map((L, k) => L.map(p => { const x = (p.x - u0) / f, y = (p.y - v0) / f, m = Math.hypot(x, y, 1); return { p, q: [x / m, y / m, 1 / m], k }; })).filter(L => L.length);
+    const n = R.length; if (n < 20) return null;
+    const tol = o.tol || 0.8; let seed = 4242; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const toP = w => { const m = Math.hypot(w[0], w[1], w[2]), cosA = 1 / m; if (!(cosA < 1) || !(w[2] > 0)) return null; const a = w.map(v => v / m); return [u0 + f * a[0] / a[2], v0 + f * a[1] / a[2], Math.acos(cosA)]; };
+    let best = null, bestS = -1;
+    for (let it = 0; it < (o.iters || 300); it++) {
+      const off = rnd(), sm = [];
+      for (let k = 0; k < 3; k++) { const L = R[Math.min(n - 1, Math.floor(((k + off + 0.5 * (rnd() - 0.5)) / 3 % 1 + 1) % 1 * n))]; sm.push(L[Math.floor(rnd() * L.length)].q); }
+      const w = solve3(sm, [1, 1, 1]); if (!w) continue;
+      const P = toP(w); if (!P || P[2] <= 0 || P[2] > 0.6 || (o.r && (Math.hypot(P[0] - o.cx, P[1] - o.cy) > 0.4 * o.r))) continue;
+      let S = 0; for (const L of R) { for (const c of L) if (Math.abs(coneDist(P[0], P[1], P[2], f, u0, v0, c.p.x, c.p.y)) < tol) { S++; break; } }
+      if (S > bestS) { bestS = S; best = P; }
+    }
+    if (!best || bestS < 0.3 * n) return null;
+    let pts = [];
+    R.forEach(L => { let b = null, bd = 2.5 * tol; L.forEach(c => { const e = Math.abs(coneDist(best[0], best[1], best[2], f, u0, v0, c.p.x, c.p.y)); if (e < bd) { bd = e; b = c.p; } }); if (b) pts.push(b); });
+    const fit = coneFitPts(pts, f, u0, v0, { cx: best[0], cy: best[1], r: f * Math.tan(best[2]) });
+    const keep = pts.filter((p, i) => Math.abs(fit.e[i]) < Math.max(3 * fit.sig, 0.5 * tol));
+    const rms = Math.sqrt(keep.reduce((t, p) => t + coneDist(fit.P[0], fit.P[1], fit.P[2], f, u0, v0, p.x, p.y) ** 2, 0) / Math.max(1, keep.length));
+    return { pts: keep, P: fit.P, count: bestS, n, cov: keep.length / rays.length, rms };
+  }
+  // objs: [{ pts (image pixels), cx, cy, r }], W, H: picture size; returns { fr, sd, n } (f = fr · max(W, H)) or null
+  function focalFromSpheres(objs, W, H, o = {}) {
+    // only outlines that are clean (their points lie on a smooth curve to a fraction of a pixel): a ball half in shadow
+    // gives points off the true edge, which would pull f
+    const u0 = W / 2, v0 = H / 2, L = Math.max(W, H), use = objs.filter(b => b.pts && b.pts.length >= 40 && !(b.rms > 0.0065 * b.r));
+    if (use.length < 2) return null;
+    // only balls well away from the middle carry information about f
+    const lever = use.reduce((s, b) => s + (Math.hypot(b.cx - u0, b.cy - v0) / L) ** 2, 0);
+    if (lever < 0.02) return null;
+    const cost = fr => use.reduce((s, b) => s + coneFitPts(b.pts, fr * L, u0, v0, b).cost * (b.wt || 1), 0);
+    const grid = []; for (let fr = o.lo || 0.3; fr <= (o.hi || 1.4) + 1e-9; fr *= 1.06) grid.push([fr, cost(fr)]);
+    let k = 0; grid.forEach((g, i) => { if (g[1] < grid[k][1]) k = i; });
+    if (k === 0 || k === grid.length - 1) return { fr: grid[k][0], sd: Infinity, edge: true, grid };
+    // parabola through the three values around the least cost (in log f)
+    const [x0, y0] = [Math.log(grid[k - 1][0]), grid[k - 1][1]], [x1, y1] = [Math.log(grid[k][0]), grid[k][1]], [x2, y2] = [Math.log(grid[k + 1][0]), grid[k + 1][1]];
+    const h = x1 - x0, A = (y0 - 2 * y1 + y2) / (2 * h * h), Bc = (y2 - y0) / (2 * h), xm = A > 0 ? x1 - Bc / (2 * A) : x1, fr = Math.exp(xm);
+    const n = use.reduce((s, b) => s + b.pts.length, 0), cmin = cost(fr), s2 = cmin / Math.max(1, n - 3 * use.length - 1);
+    // χ² rises by 1 at one standard deviation: A (Δ ln f)² = s2
+    const sd = A > 0 ? Math.sqrt(s2 / A) : Infinity;
+    return { fr, sd, n, s2, grid };
+  }
+  return { prep, texture, midTexture, coarse, coarseOutline, verify, localHough, inside, edgeRefine, findJack, jackAt, findBoules, bouleAt, outline, check, textured, colourOutline, circleFit, discScore, groundTexture, downOf, groundLines, groundFromLines, squareness, sphereFit, coneRing, silhouette, focalFromSpheres, coneFitPts, coneRansac, ellRad };
 })();
 if (typeof module !== 'undefined') module.exports = PQD;
