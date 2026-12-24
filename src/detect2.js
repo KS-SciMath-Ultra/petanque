@@ -511,6 +511,135 @@ const PQD = (() => {
     const t = []; for (let i = 0; i < D.T.length; i += 13) t.push(D.T[i]); t.sort((a, b) => a - b);
     return t[t.length >> 1];
   }
-  return { prep, texture, midTexture, coarse, coarseOutline, verify, localHough, inside, edgeRefine, findJack, jackAt, findBoules, bouleAt, outline, check, textured, colourOutline, circleFit, discScore };
+
+  // ---------- tilt of the ground from its texture (shape from texture) ----------
+  // Gravel, sand and short grass look the same in every direction when seen from straight above. Seen at a slant, the
+  // ground is squashed in the picture along the direction of the slant by cos(angle between the line of sight and the
+  // ground's normal), and squashed more towards the far side. For a guessed down direction n the map from the ground to
+  // the picture is known at every point (pinhole camera, the same model as the measurement). The texture of each piece of
+  // ground (a tile) is measured by its power spectrum; mapped back onto the ground with the guessed n, it is round only
+  // when n is right. The n that makes the tiles most round is kept. Its sign (top of the picture farther or nearer) comes
+  // from how the squash changes across the picture.
+  function fft2(re, im, N, P) {
+    const tr = new Float64Array(N), ti = new Float64Array(N);
+    const pass = (get, put) => {
+      for (let l = 0; l < N; l++) {
+        for (let i = 0; i < N; i++) { const j = P.rev[i], v = get(l, j); tr[i] = v[0]; ti[i] = v[1]; }
+        for (let size = 2; size <= N; size <<= 1) {
+          const half = size >> 1, step = N / size;
+          for (let i = 0; i < N; i += size) for (let k = 0; k < half; k++) {
+            const c = P.c[k * step], sn = P.s[k * step], a = i + k, b = a + half;
+            const xr = tr[b] * c - ti[b] * sn, xi = tr[b] * sn + ti[b] * c;
+            tr[b] = tr[a] - xr; ti[b] = ti[a] - xi; tr[a] += xr; ti[a] += xi;
+          }
+        }
+        for (let i = 0; i < N; i++) put(l, i, tr[i], ti[i]);
+      }
+    };
+    pass((y, x) => [re[y * N + x], im[y * N + x]], (y, x, a, b) => { re[y * N + x] = a; im[y * N + x] = b; });
+    pass((x, y) => [re[y * N + x], im[y * N + x]], (x, y, a, b) => { re[y * N + x] = a; im[y * N + x] = b; });
+  }
+  function fftPlan(N) {
+    const bits = Math.round(Math.log2(N)), rev = new Uint16Array(N), c = new Float64Array(N / 2), s = new Float64Array(N / 2);
+    for (let i = 0; i < N; i++) { let r = 0; for (let b = 0; b < bits; b++) if (i & (1 << b)) r |= 1 << (bits - 1 - b); rev[i] = r; }
+    for (let k = 0; k < N / 2; k++) { c[k] = Math.cos(2 * Math.PI * k / N); s[k] = -Math.sin(2 * Math.PI * k / N); }
+    return { rev, c, s };
+  }
+  function downOf(b, g) {
+    const B = b * Math.PI / 180, G = g * Math.PI / 180;
+    return [Math.sin(G) * Math.cos(B), Math.sin(B), Math.cos(G) * Math.cos(B)];
+  }
+  function groundTexture(o) {
+    const { G, w, h, f, u0, v0 } = o, T = o.T || 128, sg = o.sigma || 2, sL = o.sigmaL || 6, discs = o.discs || [];
+    const P = fftPlan(T), win = new Float64Array(T);
+    for (let i = 0; i < T; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * (i + 0.5) / T);
+    const kmin = 2 * Math.PI * (o.kminC || 2.5) / T, kmax = o.kmax || 1.6;
+    // tiles over the picture, away from the balls (and their shadows); the nearest to the jack first
+    const cand = [];
+    for (let y0 = 0; y0 + T <= h; y0 += T >> 1) for (let x0 = 0; x0 + T <= w; x0 += T >> 1) {
+      const cx = x0 + T / 2, cy = y0 + T / 2;
+      if (discs.some(d => { const dx = Math.max(Math.abs(d.cx - cx) - T / 2, 0), dy = Math.max(Math.abs(d.cy - cy) - T / 2, 0); return Math.hypot(dx, dy) < d.r * 1.5 + 2; })) continue;
+      cand.push({ x0, y0, cx, cy, d: o.centre ? Math.hypot(cx - o.centre.x, cy - o.centre.y) : 0 });
+    }
+    cand.sort((a, b) => a.d - b.d);
+    const tiles = [], re = new Float64Array(T * T), im = new Float64Array(T * T);
+    for (const t of cand) {
+      if (tiles.length >= (o.maxTiles || 120)) break;
+      // brightness with its mean and slope across the tile removed, then the window
+      let sm = 0, sx = 0, sy = 0, sxx = 0, syy = 0;
+      for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) { const v = G[(t.y0 + y) * w + t.x0 + x], X = x - T / 2 + 0.5, Y = y - T / 2 + 0.5; sm += v; sx += v * X; sy += v * Y; sxx += X * X; syy += Y * Y; }
+      const m = sm / (T * T), ax = sx / sxx, ay = sy / syy;
+      let vr = 0;
+      for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) { const X = x - T / 2 + 0.5, Y = y - T / 2 + 0.5, d = G[(t.y0 + y) * w + t.x0 + x] - m - ax * X - ay * Y; vr += d * d; re[y * T + x] = d * win[x] * win[y]; im[y * T + x] = 0; }
+      if (Math.sqrt(vr / (T * T)) < 3) continue;                        // too smooth to show any texture
+      fft2(re, im, T, P);
+      const kx = [], ky = [], pw = [], mb = o.merge || 2;
+      for (let j = 0; j <= T / 2 - mb; j += mb) for (let i = -T / 2 + 1; i < T / 2 - mb; i += mb) {
+        let sp = 0, sx2 = 0, sy2 = 0, cnt = 0;
+        for (let jj = j; jj < j + mb; jj++) for (let ii = i; ii < i + mb; ii++) {
+          if (jj === 0 && ii <= 0) continue;
+          const wx = 2 * Math.PI * ii / T, wy = 2 * Math.PI * jj / T, k = Math.hypot(wx, wy);
+          if (k < kmin || k > kmax) continue;
+          const idx = jj * T + ((ii + T) % T), pp = re[idx] * re[idx] + im[idx] * im[idx]; sp += pp; sx2 += wx; sy2 += wy; cnt++;
+        }
+        if (cnt) { kx.push(sx2 / cnt); ky.push(sy2 / cnt); pw.push(sp); }
+      }
+      tiles.push({ ...t, qx: (t.cx - u0) / f, qy: (t.cy - v0) / f, kx: Float32Array.from(kx), ky: Float32Array.from(ky), p: Float32Array.from(pw) });
+    }
+    if (tiles.length < 6) return null;
+    // roundness of every tile on the ground for the down direction (b, g): 0 when round, up to 1 when a line
+    const tileCost = (b, g) => {
+      const n = downOf(b, g), e1n = Math.hypot(1 - n[0] * n[0], n[0] * n[1], n[0] * n[2]);
+      const e1 = [(1 - n[0] * n[0]) / e1n, -n[0] * n[1] / e1n, -n[0] * n[2] / e1n], e2 = [n[1] * e1[2] - n[2] * e1[1], n[2] * e1[0] - n[0] * e1[2], n[0] * e1[1] - n[1] * e1[0]];
+      const out = new Float64Array(tiles.length);
+      for (let t = 0; t < tiles.length; t++) {
+        const tl = tiles[t], qx = tl.qx, qy = tl.qy, nq = n[0] * qx + n[1] * qy + n[2];
+        if (nq < 0.05) { out[t] = 1; continue; }                          // beyond the horizon for this guess
+        const e1q = e1[0] * qx + e1[1] * qy + e1[2], e2q = e2[0] * qx + e2[1] * qy + e2[2];
+        const B11 = e1[0] * nq - e1q * n[0], B12 = e1[1] * nq - e1q * n[1], B21 = e2[0] * nq - e2q * n[0], B22 = e2[1] * nq - e2q * n[1];
+        const det = B11 * B22 - B12 * B21;
+        let A11 = B22 / det, A12 = -B12 / det, A21 = -B21 / det, A22 = B11 / det;   // ground to picture
+        const a = A11 * A11 + A21 * A21, c = A12 * A12 + A22 * A22, bb = A11 * A12 + A21 * A22;
+        const smax = Math.sqrt((a + c) / 2 + Math.sqrt((a - c) * (a - c) / 4 + bb * bb));
+        A11 /= smax; A12 /= smax; A21 /= smax; A22 /= smax;
+        let S11 = 0, S12 = 0, S22 = 0;
+        const KX = tl.kx, KY = tl.ky, PW = tl.p, s2 = sg * sg, l2 = sL * sL;
+        for (let i = 0; i < KX.length; i++) {
+          const gx = A11 * KX[i] + A21 * KY[i], gy = A12 * KX[i] + A22 * KY[i], k2 = gx * gx + gy * gy;
+          const wt = PW[i] * (Math.exp(-s2 * k2) - Math.exp(-l2 * k2));
+          S11 += wt * gx * gx; S12 += wt * gx * gy; S22 += wt * gy * gy;
+        }
+        const tr = S11 + S22; out[t] = tr > 0 ? ((S11 - S22) * (S11 - S22) + 4 * S12 * S12) / (tr * tr) : 1;
+      }
+      return out;
+    };
+    if (o.debugTiles) { const res = tiles.map(t => ({ x: t.cx, y: t.cy, best: null })); for (let b = -10; b <= 60; b += 0.5) { const v = tileCost(b, 0); res.forEach((r, i) => { if (!r.best || v[i] < r.c) { r.best = b; r.c = v[i]; } }); } return { debug: res }; }
+    const trimmed = (v, keep) => { const s = Array.from(v).sort((a, b) => a - b), k = Math.max(4, Math.round(s.length * keep)); let t = 0; for (let i = 0; i < k; i++) t += s[i]; return t / k; };
+    const total = (b, g) => trimmed(tileCost(b, g), o.keep || 0.85);
+    const bMax = o.bMax || 65, gMax = o.pitchOnly ? 0 : (o.gMax || 40);
+    let best = null;
+    for (let b = -bMax; b <= bMax; b += 7.5) for (let g = -gMax; g <= gMax; g += 7.5) { const c = total(b, g); if (!best || c < best.c) best = { b, g, c }; }
+    const refine = (st0, span, step) => { let bst = st0; for (let b = st0.b - span; b <= st0.b + span + 1e-9; b += step) for (let g = gMax ? st0.g - span : 0; g <= (gMax ? st0.g + span : 0) + 1e-9; g += step) { const c = total(b, g); if (c < bst.c) bst = { b, g, c }; } return bst; };
+    best = refine(best, 7.5, 2.5); best = refine(best, 2.5, 0.75); best = refine(best, 0.75, 0.25);
+    // the best guess with the other sign of the up-down tilt (top of the picture nearer instead of farther)
+    let alt = null;
+    for (let b = (best.b > 0 ? -bMax : 0); b <= (best.b > 0 ? 0 : bMax); b += 7.5) for (let g = -gMax; g <= gMax; g += 7.5) { const c = total(b, g); if (!alt || c < alt.c) alt = { b, g, c }; }
+    if (alt) alt = refine(alt, 7.5, 2.5);
+    // how sure: the tiles resampled (bootstrap), each time the best guess near the answer again
+    const keepT = (() => { const v = tileCost(best.b, best.g), s = Array.from(v).sort((a, b) => a - b), lim = s[Math.max(0, Math.round(s.length * 0.8) - 1)]; return Array.from(v).map(x => x <= lim); })();
+    const grid = [];
+    for (let db = -4; db <= 4; db += 1) for (let dg = gMax ? -4 : 0; dg <= (gMax ? 4 : 0); dg += 1) grid.push({ b: best.b + db, g: best.g + dg, v: tileCost(best.b + db, best.g + dg) });
+    let seed = 12345; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const idx = keepT.map((k, i) => k ? i : -1).filter(i => i >= 0), bs = [], gs = [];
+    for (let r = 0; r < 40; r++) {
+      const pick = idx.map(() => idx[Math.floor(rnd() * idx.length)]);
+      let bb = null; for (const q of grid) { let s = 0; for (const i of pick) s += q.v[i]; if (!bb || s < bb.s) bb = { s, b: q.b, g: q.g }; }
+      bs.push(bb.b); gs.push(bb.g);
+    }
+    const sd = a => { const m = a.reduce((s, x) => s + x, 0) / a.length; return Math.sqrt(a.reduce((s, x) => s + (x - m) * (x - m), 0) / (a.length - 1)); };
+    return { b: best.b, g: best.g, n: downOf(best.b, best.g), cost: best.c, cost0: total(0, 0), sb: Math.max(0.3, sd(bs)), sg: gMax ? Math.max(0.3, sd(gs)) : 0, alt, tiles: tiles.length, deg: Math.acos(Math.min(1, downOf(best.b, best.g)[2])) * 180 / Math.PI };
+  }
+
+  return { prep, texture, midTexture, coarse, coarseOutline, verify, localHough, inside, edgeRefine, findJack, jackAt, findBoules, bouleAt, outline, check, textured, colourOutline, circleFit, discScore, groundTexture, downOf };
 })();
 if (typeof module !== 'undefined') module.exports = PQD;
