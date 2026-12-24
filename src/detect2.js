@@ -40,7 +40,10 @@ const PQD = (() => {
       const i = y * w + x, a = Ls[i - w - 1], b = Ls[i - w], c = Ls[i - w + 1], d = Ls[i - 1], e = Ls[i + 1], f = Ls[i + w - 1], g = Ls[i + w], k = Ls[i + w + 1];
       gx[i] = (c + 2 * e + k - a - 2 * d - f) / 8; gy[i] = (f + 2 * g + k - a - 2 * b - c) / 8;
     }
-    return Object.assign(D, { T, E: E2, gx, gy, s1, s2, tKey: key });
+    // a sharper brightness gradient for placing the edge precisely
+    const s3 = Math.max(0.7, R / 70), L3 = gauss(L, w, h, s3), hx = new Float32Array(n), hy = new Float32Array(n);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; hx[i] = (L3[i + 1] - L3[i - 1]) / 2; hy[i] = (L3[i + w] - L3[i - w]) / 2; }
+    return Object.assign(D, { T, E: E2, gx, gy, hx, hy, s1, s2, s3, tKey: key });
   }
   function gauss(A, w, h, s) {
     const rad = Math.max(1, Math.ceil(3 * s)), K = new Float32Array(2 * rad + 1); let ks = 0;
@@ -95,23 +98,28 @@ const PQD = (() => {
   }
   // outline of a coloured ball: from its middle, where the colour falls to half along each of 48 directions
   function colourOutline(D, cx, cy, rGuess) {
-    let c0 = 0, k0 = 0;
-    for (let k = 0; k < 9; k++) { const v = at(D.C, D, cx + (k % 3 - 1) * 0.3 * rGuess, cy + ((k / 3 | 0) - 1) * 0.3 * rGuess); if (v > 0) { c0 += v; k0++; } }
-    c0 /= Math.max(1, k0);
-    const pts = [];
-    for (let k = 0; k < 48; k++) {
-      const a = 2 * Math.PI * k / 48, dx = Math.cos(a), dy = Math.sin(a);
-      let prev = at(D.C, D, cx + dx * 0.3 * rGuess, cy + dy * 0.3 * rGuess);
-      for (let r = 0.3 * rGuess + 0.5; r < 2.2 * rGuess; r += 0.5) {
-        const v = at(D.C, D, cx + dx * r, cy + dy * r); if (isNaN(v)) break;
-        if (v < c0 * 0.5) { const t = (prev - c0 * 0.5) / Math.max(1e-6, prev - v); pts.push({ x: cx + dx * (r - 0.5 + 0.5 * t), y: cy + dy * (r - 0.5 + 0.5 * t) }); break; }
-        prev = v;
-      }
+    // along each of 64 directions: where the colour first falls clearly, then the exact place half-way between the
+    // colour just inside the edge and the colour of the ground just outside it (the middle of a blurred step is the edge)
+    const pts = [], dt = Math.max(0.2, rGuess / 60);
+    for (let k = 0; k < 64; k++) {
+      const a = 2 * Math.PI * k / 64, dx = Math.cos(a), dy = Math.sin(a), p = [];
+      for (let t = 0.25 * rGuess; t < 2.2 * rGuess; t += dt) { const v = at(D.C, D, cx + dx * t, cy + dy * t); if (isNaN(v)) break; p.push(v); }
+      let mx = 0, jd = -1;
+      for (let j = 0; j < p.length; j++) { if (p[j] > mx) mx = p[j]; else if (p[j] < 0.5 * mx && j * dt > 0.3 * rGuess) { jd = j; break; } }
+      if (jd < 0 || mx < 40) continue;
+      const w = Math.max(2, Math.round(0.25 * rGuess / dt)), o0 = jd + Math.round(Math.max(2, 0.12 * rGuess) / dt), o1 = Math.min(p.length, jd + Math.round(0.6 * rGuess / dt));
+      let cin = 0; for (let j = Math.max(0, jd - w); j < jd; j++) cin = Math.max(cin, p[j]);
+      const out = p.slice(o0, o1).sort((x, y) => x - y); if (out.length < 3) continue;
+      const lev = (cin + out[out.length >> 1]) / 2;
+      let j = jd; while (j > 0 && p[j - 1] < lev) j--;
+      if (j <= 0 || p[j - 1] < lev || p[j] >= lev) continue;
+      const t = 0.25 * rGuess + (j - 1 + (p[j - 1] - lev) / (p[j - 1] - p[j])) * dt;
+      pts.push({ x: cx + dx * t, y: cy + dy * t });
     }
-    if (pts.length < 20) return null;
+    if (pts.length < 24) return null;
     const c = circleFit(pts); if (!c) return null;
     c.pts = c.used.map(p => ({ x: p.x, y: p.y }));
-    return c.pts.length >= 16 ? c : null;
+    return c.pts.length >= 20 ? c : null;
   }
   function jackScore(b, D, cx0, cy0, sg) {
     const mn = Math.min(D.w, D.h), re = Math.sqrt(b.area / Math.PI), asp = b.bw / b.bh, fill = b.area / (b.bw * b.bh);
@@ -217,6 +225,45 @@ const PQD = (() => {
     ds.sort((a, b) => a - b);
     return { cx: c.cx, cy: c.cy, r: c.r, pts: on.map(p => ({ x: p.x, y: p.y })), support: sup / N, onFrac: on.length / N, contrast: ds.length ? ds[ds.length >> 1] : 0, resid: res.length ? res[res.length >> 1] / c.r : 1 };
   }
+  // Precise outline of a boule from a rough one (c): the strongest change of brightness close to the rough outline, in
+  // each of 96 directions. A ball away from the middle of the picture shows as an ellipse, longer along the line from the
+  // picture's middle (u0, v0) by 1 / cos θ, where tan θ = (distance from the middle) / f; the search follows that ellipse.
+  function edgeRefine(D, c, u0, v0, f) {
+    if (!D.hx) return null;
+    const N = 96;
+    let C = { x: c.cx, y: c.cy }, b = c.r, last = null;
+    const frame = () => { const dx = C.x - u0, dy = C.y - v0, d = Math.hypot(dx, dy); const u = d > 1 ? [dx / d, dy / d] : [1, 0]; return { u, v: [-u[1], u[0]], k: Math.cos(Math.atan(d / f)) }; };
+    for (const band of [0.09, 0.055, 0.04]) {
+      const F = frame(), pts = [];
+      for (let j = 0; j < N; j++) {
+        const ph = 2 * Math.PI * j / N, ca = Math.cos(ph) / F.k, sa = Math.sin(ph);   // point of the ellipse, relative to C
+        const ex = ca * F.u[0] + sa * F.v[0], ey = ca * F.u[1] + sa * F.v[1], L = Math.hypot(ex, ey), dx = ex / L, dy = ey / L, R0 = b * L;
+        let best = 0, bt = -1; const g = [];
+        for (let t = R0 * (1 - band); t <= R0 * (1 + band) + 1e-9; t += 0.25) {
+          const X = C.x + dx * t, Y = C.y + dy * t, v = Math.abs(at(D.hx, D, X, Y) * dx + at(D.hy, D, X, Y) * dy);
+          if (isNaN(v)) { g.length = 0; break; }
+          g.push(v); if (v > best) { best = v; bt = g.length - 1; }
+        }
+        if (g.length < 5 || bt <= 0 || bt >= g.length - 1) continue;
+        // a shadow on the ground makes a second edge just outside the ball, never inside it: take the innermost strong peak
+        for (let q = 1; q < bt; q++) if (g[q] >= 0.7 * best && g[q] >= g[q - 1] && g[q] >= g[q + 1]) { bt = q; break; }
+        best = g[bt];
+        const srt = g.slice().sort((x, y) => x - y); if (best < 1.4 * srt[srt.length >> 1] || best < 1.5) continue;   // a clear edge
+        const den = g[bt - 1] - 2 * g[bt] + g[bt + 1], off = den < 0 ? 0.5 * (g[bt - 1] - g[bt + 1]) / den : 0, t = R0 * (1 - band) + (bt + off) * 0.25;
+        pts.push({ x: C.x + dx * t, y: C.y + dy * t, g: best });
+      }
+      if (pts.length < 0.3 * N) return null;
+      // fit: squeeze the points along u by cos θ about C, which turns the ellipse into a circle
+      const sq = p => { const rx = p.x - C.x, ry = p.y - C.y, a = rx * F.u[0] + ry * F.u[1], t = rx * F.v[0] + ry * F.v[1]; return { x: C.x + a * F.k * F.u[0] + t * F.v[0], y: C.y + a * F.k * F.u[1] + t * F.v[1], o: p }; };
+      const Q = pts.map(sq), cf = circleFit(Q); if (!cf) return null;
+      if (Math.hypot(cf.cx - c.cx, cf.cy - c.cy) > 0.2 * c.r || Math.abs(cf.r - c.r) > 0.15 * c.r) return null;
+      // the centre found is in the squeezed picture: undo the squeeze for it
+      const rx = cf.cx - C.x, ry = cf.cy - C.y, a = rx * F.u[0] + ry * F.u[1], t = rx * F.v[0] + ry * F.v[1];
+      C = { x: C.x + a / F.k * F.u[0] + t * F.v[0], y: C.y + a / F.k * F.u[1] + t * F.v[1] }; b = cf.r;
+      last = { used: cf.used.map(q => q.o), n: pts.length };
+    }
+    return { cx: C.x, cy: C.y, r: b, pts: last.used.map(p => ({ x: p.x, y: p.y })), edgeFrac: last.used.length / N };
+  }
   // the inside must look like metal: grey (little colour) and not green
   // and shiny: a metal ball shows a bright reflection of the sky and darker parts, so its brightness has a wide spread
   function inside(D, c) {
@@ -284,6 +331,6 @@ const PQD = (() => {
     const t = []; for (let i = 0; i < D.T.length; i += 13) t.push(D.T[i]); t.sort((a, b) => a - b);
     return t[t.length >> 1];
   }
-  return { prep, texture, findJack, jackAt, findBoules, bouleAt, outline, check, textured, colourOutline, circleFit, discScore };
+  return { prep, texture, edgeRefine, findJack, jackAt, findBoules, bouleAt, outline, check, textured, colourOutline, circleFit, discScore };
 })();
 if (typeof module !== 'undefined') module.exports = PQD;
