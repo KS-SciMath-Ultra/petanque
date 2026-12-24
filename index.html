@@ -5,24 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Petanque Lens</title>
 <meta name="claude:search" content="แอปมือถือวัดระยะลูกเปตองจากภาพถ่ายภาพเดียว หน้าตาแบบแอปทั่วไป มีแถบเมนูด้านล่าง หน้ากล้องเต็มจอพร้อมระดับน้ำ แอปหาลูกเป้าและลูกเปตองเอง แสดงระยะทุกลูก เทียบสองลูกที่เถียงกัน นับแต้ม เก็บประวัติ และมีหน้าแสดงวิธีคำนวณด้วยเมทริกซ์และสมการวงกลม">
-<meta name="theme-color" content="#f5f4ef">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600&family=Noto+Serif+Thai:wght@500&display=swap">
+<meta name="theme-color" content="#0b2545">
+<link rel="stylesheet" href="fonts/fonts.css">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#f5f4ef,#262624);--card:light-dark(#fffefb,#30302e);--ink:light-dark(#1f1e1d,#f3f1ea);--sub:light-dark(#76746c,#a8a59c);--sep:light-dark(#e6e3d9,#3e3d39);--fill:light-dark(#ecE9e0,#3a3935);--acc:#c4572e;--ta:light-dark(#2f68ad,#7aa7e6);--tb:light-dark(#b8402f,#f08a77);--ok:light-dark(#3d7a45,#86c98d);--warn:light-dark(#a45a16,#e9a25c);--serif:"Noto Serif Thai",Georgia,"Times New Roman",serif}
+:root{color-scheme:light dark;--bg:light-dark(#eef2f6,#08131f);--card:light-dark(#ffffff,#10202f);--ink:light-dark(#0d1b2a,#e6eef7);--sub:light-dark(#5a6b7e,#8fa3b8);--sep:light-dark(#dbe3ec,#1f3448);--fill:light-dark(#e6edf4,#172b3f);--nav:light-dark(#0b2545,#0b1d31);--acc:#0d9488;--chip:light-dark(#0b2545,#0d9488);--acc2:light-dark(#0f766e,#2dd4bf);--ta:light-dark(#1d64d8,#6ea8ff);--tb:light-dark(#d9452f,#ff8a73);--ok:light-dark(#15803d,#6fd08c);--warn:light-dark(#b45309,#f0a64e);--disp:"Kanit","IBM Plex Sans Thai",system-ui,sans-serif;--body:"IBM Plex Sans Thai","Kanit",system-ui,sans-serif;--serif:var(--disp)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--ink)}
-body{font:16.5px/1.5 "Noto Sans Thai",system-ui,-apple-system,"Segoe UI","Leelawadee UI",Thonburi,sans-serif;overflow-x:clip}
+body{font:16px/1.55 var(--body);overflow-x:clip}
+h1,h2,h3,.num,.rk,.big,.cap{font-family:var(--disp)}
 button,input{font:inherit;color:inherit}
 button{background:none;border:0;padding:0;cursor:pointer}
-svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
 input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -30,77 +30,94 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h3l1.6-2.4h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/></symbol>
-  <symbol id="i-img" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 16l-5-5-9 8.5"/></symbol>
-  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
-  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.3 2.4c-.6.2-.9.7-.9 1.3v.4"/><circle cx="12" cy="16.6" r=".6" fill="currentColor"/></symbol>
-  <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M4 12h5M13 12h7"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/><circle cx="11" cy="12" r="2"/></symbol>
-  <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M3.5 15.5l12-12 5 5-12 12z"/><path d="M7.5 11.5l2 2M10.5 8.5l1.5 1.5M13.5 5.5l2 2"/></symbol>
-  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h11M4 17h16"/></symbol>
-  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
-  <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
-  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
-  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></symbol>
-  <symbol id="i-edit" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 12l5-5M17 7h-3.5M17 7v3.5"/></symbol>
-  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M10 4h4M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5"/></symbol>
-  <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/></symbol>
-  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19 4.5V8h-3.5"/></symbol>
-  <symbol id="i-calc" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8 7.5h8M8.5 12h1M11.5 12h1M14.5 12h1M8.5 15.5h1M11.5 15.5h1M14.5 15.5h1"/></symbol>
-  <symbol id="logo" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1f2b33"/><circle cx="32" cy="32" r="16" fill="#c3c9ce"/><path d="M18.2 27c7.6-4.4 20-4.4 27.6 0M18.2 37c7.6 4.4 20 4.4 27.6 0" stroke="#8a939a" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="51" cy="13" r="5" fill="#e8590c"/></symbol>
+  <!-- icons: Tabler Icons (tabler.io, MIT licence) -->
+  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M5 7h1a2 2 0 0 0 2 -2a1 1 0 0 1 1 -1h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2"/><path d="M9 13a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></symbol>
+  <symbol id="i-img" viewBox="0 0 24 24"><path d="M15 8h.01"/><path d="M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12"/><path d="M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5"/><path d="M14 14l1 -1c.928 -.893 2.072 -.893 3 0l3 3"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 7v5l3 3"/><path d="M13 20.94a9 9 0 1 0 -4.087 -.49"/><path d="M4 21h5v-5"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 16v.01"/><path d="M12 13a2 2 0 0 0 .914 -3.782a1.98 1.98 0 0 0 -2.414 .483"/></symbol>
+  <symbol id="i-set" viewBox="0 0 24 24"><path d="M12 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M4 6l8 0"/><path d="M16 6l4 0"/><path d="M6 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M4 12l2 0"/><path d="M10 12l10 0"/><path d="M15 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M4 18l11 0"/><path d="M19 18l1 0"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M5 12l-2 0l9 -9l9 9l-2 0"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7"/><path d="M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6"/></symbol>
+  <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M19.875 12c.621 0 1.125 .512 1.125 1.143v5.714c0 .631 -.504 1.143 -1.125 1.143h-15.875a1 1 0 0 1 -1 -1v-5.857c0 -.631 .504 -1.143 1.125 -1.143h15.75"/><path d="M9 12v2"/><path d="M6 12v3"/><path d="M12 12v3"/><path d="M18 12v3"/><path d="M15 12v2"/><path d="M3 3v4"/><path d="M3 5h18"/><path d="M21 3v4"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6l16 0"/><path d="M4 12l16 0"/><path d="M4 18l16 0"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M15 8h.01"/><path d="M12.5 21h-6.5a3 3 0 0 1 -3 -3v-12a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v6.5"/><path d="M3 16l5 -5c.928 -.893 2.072 -.893 3 0l4 4"/><path d="M14 14l1 -1c.67 -.644 1.45 -.824 2.182 -.54"/><path d="M16 19h6"/><path d="M19 16v6"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6l6 6"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 6l6 6l-6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M7 12a5 5 0 1 0 10 0a5 5 0 1 0 -10 0"/><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M8.56 3.69a9 9 0 0 0 -2.92 1.95"/><path d="M3.69 8.56a9 9 0 0 0 -.69 3.44"/><path d="M3.69 15.44a9 9 0 0 0 1.95 2.92"/><path d="M8.56 20.31a9 9 0 0 0 3.44 .69"/><path d="M15.44 20.31a9 9 0 0 0 2.92 -1.95"/><path d="M20.31 15.44a9 9 0 0 0 .69 -3.44"/><path d="M20.31 8.56a9 9 0 0 0 -1.95 -2.92"/><path d="M15.44 3.69a9 9 0 0 0 -3.44 -.69"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7l16 0"/><path d="M10 11l0 6"/><path d="M14 11l0 6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/></symbol>
+  <symbol id="i-zoom" viewBox="0 0 24 24"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M7 10l6 0"/><path d="M10 7l0 6"/><path d="M21 21l-6 -6"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/></symbol>
+  <symbol id="i-calc" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -14"/><path d="M8 8a1 1 0 0 1 1 -1h6a1 1 0 0 1 1 1v1a1 1 0 0 1 -1 1h-6a1 1 0 0 1 -1 -1l0 -1"/><path d="M8 14l0 .01"/><path d="M12 14l0 .01"/><path d="M16 14l0 .01"/><path d="M8 17l0 .01"/><path d="M12 17l0 .01"/><path d="M16 17l0 .01"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M6 4h10l4 4v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2"/><path d="M10 14a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M14 4l0 4l-6 0l0 -4"/></symbol>
+  <symbol id="logo" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#0b2545"/><circle cx="26" cy="37" r="15" fill="#dbe2e9"/><path d="M12.6 32.2c7.4-4.3 19.4-4.3 26.8 0M12.6 41.8c7.4 4.3 19.4 4.3 26.8 0" stroke="#8796a6" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M38.5 24.5l7-7" stroke="#2dd4bf" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="0.1 4.4"/><circle cx="49.5" cy="14.5" r="5.5" fill="#facc15"/></symbol>
 </svg>
 
 <style>
-.bar{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(env(safe-area-inset-top) + 6px) 10px 6px;display:flex;align-items:center;gap:10px;min-height:52px}
-.bar h1{font-size:16px;font-weight:500;margin:0;flex:1;text-align:center}
-.bar .side{width:72px;display:flex;align-items:center}
+.bar{position:sticky;top:0;z-index:5;background:var(--nav);color:#fff;padding:calc(env(safe-area-inset-top) + 6px) 8px 6px;display:flex;align-items:center;gap:6px;min-height:56px;box-shadow:0 1px 0 #ffffff14}
+.bar h1{font-size:19px;font-weight:500;margin:0 0 0 8px;flex:1;text-align:start;letter-spacing:.2px}
+.bar .side{display:flex;align-items:center}
 .bar .side.r{justify-content:flex-end}
-.bar button{color:var(--ink);display:flex;align-items:center;gap:2px;min-height:44px;min-width:44px;padding:0 6px;border-radius:10px}
+.bar button{color:#fff;display:flex;align-items:center;gap:4px;min-height:44px;min-width:44px;padding:0 8px;border-radius:12px;font-family:var(--disp);font-size:15px}
+.bar button:active{background:#ffffff1f}
 .big{font-size:32px;font-weight:700;letter-spacing:-.3px;margin:6px 0 2px}
-.app{max-width:560px;margin:0 auto;padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+.app{max-width:560px;margin:0 auto;padding-bottom:calc(112px + env(safe-area-inset-bottom))}
 .pad{padding:0 16px}
 .head{display:flex;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top) + 18px) 16px 6px}
 .head svg{width:40px;height:40px}
 .head h1{font:500 28px/1.2 var(--serif);margin:0}
-.cap{font-size:13px;color:var(--sub);text-transform:none;margin:22px 16px 6px 32px}
-.group{background:var(--card);border:1px solid var(--sep);border-radius:14px;margin:0 16px;overflow:hidden}
+.cap{font-size:13.5px;font-weight:500;color:var(--sub);margin:22px 18px 8px;letter-spacing:.3px}
+.group{background:var(--card);border:1px solid var(--sep);border-radius:16px;margin:0 16px;overflow:hidden;box-shadow:0 1px 3px #0b25450d}
 .row{display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 16px;width:100%;text-align:start;position:relative}
 .row+.row::before{content:"";position:absolute;top:0;left:52px;right:0;border-top:1px solid var(--sep)}
 .group.plain .row+.row::before{left:16px}
 .row .t{flex:1}
 .row .t small{display:block;color:var(--sub);font-size:13px}
 .row .v{color:var(--sub)}
-.row .chev{color:var(--sep);width:18px;height:18px}
+.row .chev{color:var(--sub);opacity:.6;width:18px;height:18px}
 .ico{width:24px;height:24px;display:grid;place-items:center;color:var(--sub);flex:none;background:none!important}
 .ico svg{width:22px;height:22px}
-.foot{font-size:13px;color:var(--sub);margin:6px 32px 0}
+.foot{font-size:13px;color:var(--sub);margin:8px 20px 0}
+.bar + .group{margin-top:16px}
 </style>
 
 <div class="app">
   <!-- ======== home ======== -->
   <section id="v-home">
 <style>
-.hero{min-height:calc(100vh - 260px);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px 24px 8px}
-.hero > svg{width:52px;height:52px;margin-bottom:18px}
-.hero h2{font:500 30px/1.25 var(--serif);margin:0 0 8px}
-.hero p{color:var(--sub);margin:0;max-width:30ch}
-.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:22px}
-.chip{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--sep);background:var(--card);border-radius:12px;padding:6px 14px;font-size:14.5px;line-height:1.2;min-height:40px;color:var(--ink)}
-.chip svg{width:18px;height:18px;color:var(--sub);flex:none;display:block}
-.chip span{display:block;padding-top:.12em}
-.thumb{width:44px;height:44px;border-radius:8px;object-fit:cover;flex:none;background:var(--fill)}
+.appbar{background:var(--nav);color:#fff;padding:calc(env(safe-area-inset-top) + 14px) 18px 54px;display:flex;align-items:center;gap:12px}
+.appbar svg{width:40px;height:40px;flex:none;border-radius:11px;box-shadow:0 0 0 1px #ffffff26}
+.appbar b{display:block;font:600 21px/1.15 var(--disp);letter-spacing:.3px}
+.appbar small{display:block;font-size:13px;opacity:.72;margin-top:2px}
+.heroCard{margin:-40px 16px 0;background:var(--card);border:1px solid var(--sep);border-radius:20px;box-shadow:0 8px 28px #0b254524;padding:20px 18px 18px;position:relative}
+.heroCard h2{font:600 23px/1.3 var(--disp);margin:0 0 4px}
+.heroCard p{margin:0 0 16px;color:var(--sub);font-size:15px}
+.cta{display:flex;align-items:center;justify-content:center;gap:10px;min-height:54px;border-radius:14px;width:100%;font:500 17px var(--disp);background:var(--acc);color:#fff;box-shadow:0 4px 12px #0d948840}
+.cta:active{filter:brightness(.92)}
+.cta2{display:flex;align-items:center;justify-content:center;gap:10px;min-height:50px;border-radius:14px;width:100%;margin-top:10px;font:500 16px var(--disp);color:var(--acc2);border:1.5px solid color-mix(in srgb,var(--acc) 45%,transparent);cursor:pointer}
+.demoRow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 16px}
+.demo{background:var(--card);border:1px solid var(--sep);border-radius:16px;padding:12px;display:flex;align-items:center;gap:10px;text-align:start;box-shadow:0 1px 3px #0b25450d}
+.demo .sw{width:40px;height:40px;border-radius:11px;flex:none;position:relative;overflow:hidden}
+.demo .sw::after{content:"";position:absolute;width:15px;height:15px;border-radius:50%;left:7px;top:15px;background:radial-gradient(circle at 35% 35%,#fff,#9aa3ab 60%,#59626b)}
+.demo .sw::before{content:"";position:absolute;width:7px;height:7px;border-radius:50%;right:8px;top:8px;background:#facc15}
+.demo .sand{background:#d8c49c}.demo .red{background:#a5553a}
+.demo b{display:block;font:500 15px/1.25 var(--disp)}
+.demo small{display:block;font-size:12.5px;color:var(--sub)}
+.thumb{width:48px;height:48px;border-radius:10px;object-fit:cover;flex:none;background:var(--fill)}
 </style>
-    <div class="bar"><div class="side"><button class="menuBtn" aria-label="เมนู"><svg class="i"><use href="#i-menu"/></svg></button></div><h1>Petanque Lens</h1><div class="side r"></div></div>
-    <div class="hero">
-      <svg aria-hidden="true"><use href="#logo"/></svg>
-      <h2>ลูกไหนใกล้กว่า?</h2>
-      <p>ถ่ายภาพสนามจากด้านบน แล้วแอปจะวัดระยะจากลูกเป้าถึงทุกลูกให้</p>
-      <div class="chips">
-        <button class="chip" id="demoSand"><svg class="i"><use href="#i-img"/></svg><span>ตัวอย่าง พื้นทราย</span></button>
-        <button class="chip" id="demoRed"><svg class="i"><use href="#i-img"/></svg><span>ตัวอย่าง พื้นลูกรัง</span></button>
-      </div>
+    <header class="appbar"><svg aria-hidden="true"><use href="#logo"/></svg><div><b>Petanque Lens</b><small>วัดระยะลูกเปตองจากภาพถ่าย</small></div></header>
+    <div class="heroCard">
+      <h2>ลูกไหนใกล้ลูกเป้าที่สุด</h2>
+      <p>ถือโทรศัพท์ขนานกับพื้นเหนือลูกเป้า แอปจะหาลูกทุกลูกและวัดระยะให้</p>
+      <button class="cta" id="goShoot3"><svg class="i"><use href="#i-cam"/></svg>ถ่ายภาพวัดระยะ</button>
+      <label class="cta2"><svg class="i"><use href="#i-img"/></svg>เลือกรูปจากคลังภาพ<input type="file" id="pickFile2" accept="image/*"></label>
     </div>
-    <div id="recentWrap"><div class="cap">ล่าสุด</div><div class="group" id="recent"></div></div>
+    <div class="cap">ลองกับภาพตัวอย่าง</div>
+    <div class="demoRow">
+      <button class="demo" id="demoSand"><span class="sw sand"></span><span><b>พื้นทราย</b><small>ภาพจำลอง 6 ลูก</small></span></button>
+      <button class="demo" id="demoRed"><span class="sw red"></span><span><b>พื้นลูกรัง</b><small>ภาพจำลอง 6 ลูก</small></span></button>
+    </div>
+    <div id="recentWrap"><div class="cap">บันทึกล่าสุด</div><div class="group" id="recent"></div></div>
   </section>
 
   <!-- ======== result ======== -->
@@ -109,29 +126,29 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
 .stage{position:relative;background:#111;margin:0}
 #cv{display:block;width:100%;touch-action:manipulation}
 #busy{position:absolute;inset:0;display:grid;place-items:center;background:#0008;color:#fff;font-size:15px}
-.seg{display:flex;background:var(--fill);border-radius:9px;padding:2px;margin:12px 16px 0}
-.seg button{flex:1;min-height:34px;border-radius:7px;font-size:14px;color:var(--ink)}
-.seg button[aria-pressed=true]{background:var(--card);font-weight:500;box-shadow:0 1px 2px #0000001f}
+.seg{display:flex;background:var(--fill);border-radius:12px;padding:3px;margin:14px 16px 0}
+.seg button{flex:1;min-height:38px;border-radius:10px;font:500 14.5px var(--disp);color:var(--sub)}
+.seg button[aria-pressed=true]{background:var(--chip);color:#fff;box-shadow:0 2px 6px #0b254533}
 .tools{display:flex;justify-content:space-around;margin:10px 8px 0}
-.tools button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;color:var(--sub);min-width:64px;min-height:52px;padding-top:4px;border-radius:10px}
+.tools button{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12.5px;color:var(--sub);min-width:64px;min-height:56px;padding-top:6px;border-radius:12px}
 .tools button svg{color:var(--ink)}
-.tools button[aria-pressed=true]{color:var(--acc)}.tools button[aria-pressed=true] svg{color:var(--acc)}
+.tools button[aria-pressed=true]{color:var(--acc2);background:color-mix(in srgb,var(--acc) 12%,transparent)}.tools button[aria-pressed=true] svg{color:var(--acc2)}
 #hint{font-size:13px;color:var(--sub);text-align:center;margin:6px 16px 0;min-height:18px}
 .verdict{padding:16px}
-.verdict b{display:block;font:500 24px/1.25 var(--serif)}
+.verdict b{display:block;font:600 23px/1.3 var(--disp)}
 .verdict span{color:var(--sub);font-size:15px}
-.rk{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:14px;font-weight:600;background:var(--fill);flex:none}
+.rk{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:15px;font-weight:500;background:var(--chip);color:#fff;flex:none}
 .dot{width:12px;height:12px;border-radius:50%;flex:none;background:var(--sep)}
 .dot.A{background:var(--ta)}.dot.B{background:var(--tb)}
-.num{font-variant-numeric:tabular-nums;font-weight:600}
+.num{font-variant-numeric:tabular-nums;font-weight:500;font-size:19px;letter-spacing:.2px}
 .tag{font-size:12px;border-radius:6px;padding:1px 7px;background:var(--fill);color:var(--sub);margin-inline-start:6px}
 .btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:50px;border-radius:12px;margin:12px 16px 0;width:calc(100% - 32px);font-weight:600}
-.btn.fillacc{background:var(--acc);color:#fff}
+.btn.fillacc{background:var(--acc);color:#fff;font-family:var(--disp);font-weight:500}
 .btn.tint{border:1px solid var(--sep);background:var(--card)!important;color:var(--ink)!important}
 .btn.tint{background:color-mix(in srgb,var(--acc) 14%,transparent);color:var(--acc)}
 .warn{color:var(--warn)}.okc{color:var(--ok)}
 </style>
-    <div class="bar"><div class="side"><button id="backHome"><svg class="i"><use href="#i-back"/></svg>กลับ</button></div><h1>ผลการวัด</h1><div class="side r"><button id="saveHist" style="color:var(--acc)">บันทึก</button></div></div>
+    <div class="bar"><div class="side"><button id="backHome" aria-label="กลับ"><svg class="i"><use href="#i-back"/></svg></button></div><h1>ผลการวัด</h1><div class="side r"><button id="saveHist"><svg class="i"><use href="#i-save"/></svg>บันทึก</button></div></div>
     <div class="stage"><canvas id="cv"></canvas><div id="busy" hidden>กำลังหาลูก…</div></div>
     <div class="seg" role="group" aria-label="แบบการวัด">
       <button id="mAll" aria-pressed="true">ทุกลูก</button><button id="mPair" aria-pressed="false">เทียบ 2 ลูก</button><button id="mPts" aria-pressed="false">นับแต้ม</button>
@@ -158,7 +175,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
     <div id="trialWrap" hidden><div class="cap">วัดซ้ำเพื่อยืนยัน</div><div class="group plain" id="trials"></div><div class="foot" id="trialNote"></div></div>
     <div class="cap"></div>
     <div class="group">
-      <button class="row" id="goCalc"><span class="ico" style="background:#34a853"><svg class="i"><use href="#i-calc"/></svg></span><span class="t">วิธีคำนวณ<small>เมทริกซ์ สมการวงกลม และระยะทาง</small></span><svg class="i chev"><use href="#i-next"/></svg></button>
+      <button class="row" id="goCalc"><span class="ico" style="color:var(--acc2)"><svg class="i"><use href="#i-calc"/></svg></span><span class="t">วิธีคำนวณ<small>เมทริกซ์ สมการวงกลม และระยะทาง</small></span><svg class="i chev"><use href="#i-next"/></svg></button>
     </div>
     
   </section>
@@ -176,25 +193,25 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
 .calcbox td,.calcbox th{padding:5px 4px;border-bottom:.5px solid var(--sep);text-align:start}
 .calcbox th{color:var(--sub);font-weight:500}
 </style>
-    <div class="bar"><div class="side"><button id="backRes"><svg class="i"><use href="#i-back"/></svg>ผล</button></div><h1>วิธีคำนวณ</h1><div class="side r"></div></div>
+    <div class="bar"><div class="side"><button id="backRes" aria-label="กลับไปผลการวัด"><svg class="i"><use href="#i-back"/></svg></button></div><h1>วิธีคำนวณ</h1></div>
     <div id="calc"></div>
   </section>
 
   <!-- ======== history ======== -->
   <section id="v-hist" hidden>
-    <div class="bar"><div class="side"><button class="menuBtn" aria-label="เมนู"><svg class="i"><use href="#i-menu"/></svg></button></div><h1>ประวัติ</h1><div class="side r"></div></div>
+    <div class="bar"><h1>ประวัติ</h1></div>
     <div class="group" id="histList"></div>
     <p class="foot" id="histNote"></p>
   </section>
 
   <!-- ======== help ======== -->
   <section id="v-help" hidden>
-    <div class="bar"><div class="side"><button class="menuBtn" aria-label="เมนู"><svg class="i"><use href="#i-menu"/></svg></button></div><h1>วิธีใช้</h1><div class="side r"></div></div>
+    <div class="bar"><h1>วิธีใช้</h1></div>
     <div class="group">
       <div class="row"><span class="rk">1</span><span class="t">อย่าเพิ่งแตะลูก<small>ถ่ายก่อนที่ใครจะหยิบหรือเตะลูก</small></span></div>
       <div class="row"><span class="rk">2</span><span class="t">เล็งลูกเป้าแล้วถ่ายตรงลงมาจากระดับอก<small>ให้ลูกเป้าอยู่กลางเป้า และขยับจนวงกลมทับเป้าพอดี แอปจะถ่ายให้เอง ถ้ามีภาพอยู่แล้ว กด “อัปภาพ” ได้</small></span></div>
       <div class="row"><span class="rk">·</span><span class="t">ถ้าวงกลมไม่ตรงกลางทั้งที่เครื่องวางราบ<small>กด “ปรับศูนย์” ในหน้ากล้อง วางเครื่องหงายบนพื้นเรียบ แล้วกด “ตั้งศูนย์”</small></span></div>
-      <div class="row"><span class="rk">3</span><span class="t">ตรวจวงกลมบนภาพ<small>วงส้มคือลูกเป้า ลูกที่แอปไม่เจอ แตะเพื่อเพิ่ม</small></span></div>
+      <div class="row"><span class="rk">3</span><span class="t">ตรวจวงกลมบนภาพ<small>ลูกที่แอปพบจะมีวงและหมายเลข ลูกที่แอปไม่เจอ แตะที่ลูกเพื่อเพิ่ม</small></span></div>
       <div class="row"><span class="rk">4</span><span class="t">บอกทีม<small>แตะลูกเพื่อสลับ ไม่ระบุ → ทีม A → ทีม B</small></span></div>
       <div class="row"><span class="rk">5</span><span class="t">ถ้าสูสี ถ่ายซ้ำ 3 ภาพ<small>ตัดสินเมื่อลูกเดิมใกล้กว่าทุกภาพและห่างเกินเกณฑ์</small></span></div>
     </div>
@@ -204,15 +221,15 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
 
   <!-- ======== settings ======== -->
   <section id="v-set" hidden>
-    <div class="bar"><div class="side"><button class="menuBtn" aria-label="เมนู"><svg class="i"><use href="#i-menu"/></svg></button></div><h1>ตั้งค่า</h1><div class="side r"></div></div>
+    <div class="bar"><h1>ตั้งค่า</h1></div>
 <style>
 .row input[type=number]{width:84px;text-align:end;border:0;background:var(--fill);border-radius:8px;padding:6px 8px;min-height:36px;font-size:17px}
 .row .unit{color:var(--sub);width:26px}
 .num small.pm{display:block;font-size:12px;font-weight:400;color:var(--sub);text-align:end;line-height:1.2}
-.num small.pm.warn{color:#e8590c}
+.num small.pm.warn{color:var(--warn)}
 .row input.tog{appearance:none;-webkit-appearance:none;width:51px;height:31px;border-radius:16px;background:var(--fill);position:relative;flex:none;transition:background .2s;margin:0}
 .row input.tog::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px #0003;transition:left .2s}
-.row input.tog:checked{background:#34c759}
+.row input.tog:checked{background:var(--acc)}
 .row input.tog:checked::after{left:22px}
 </style>
     <div class="cap">ขนาดลูก</div>
@@ -220,7 +237,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
       <label class="row"><span class="t">ลูกเปตอง</span><input type="number" id="Db" value="7.4" step="0.05" min="6" max="9" inputmode="decimal"><span class="unit">cm</span></label>
       <label class="row"><span class="t">ลูกเป้า</span><input type="number" id="Dj" value="3.0" step="0.05" min="2" max="4" inputmode="decimal"><span class="unit">cm</span></label>
     </div>
-    <p class="foot">วัดเส้นผ่านศูนย์กลางลูกเปตองชุดที่ใช้แข่งด้วยเวอร์เนียร์ แล้วใส่ค่าที่นี่</p>
+    <p class="foot">วัดเส้นผ่านศูนย์กลางลูกเปตองชุดที่ใช้แข่ง โดยวางลูกระหว่างหนังสือ 2 เล่มแล้ววัดระยะระหว่างหนังสือด้วยไม้บรรทัด แล้วใส่ค่าที่นี่</p>
     <div class="cap">การตัดสิน</div>
     <div class="group plain">
       <label class="row"><span class="t">วัดถึงจุดศูนย์กลางลูกเป้า<small>เปิด: ผิวลูกเปตองถึงจุดศูนย์กลางลูกเป้า · ปิด: ผิวลูกเปตองถึงผิวลูกเป้า</small></span><input type="checkbox" id="toCentre" checked class="tog"></label>
@@ -235,48 +252,39 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
     </div>
     <div class="cap"></div>
     <div class="group plain"><button class="row" id="clearHist"><span class="t" style="color:var(--tb)">ล้างประวัติทั้งหมด</span></button></div>
-    <p class="foot">Petanque Lens เวอร์ชัน 1.8</p>
+    <p class="foot">Petanque Lens เวอร์ชัน 1.9</p>
   </section>
 </div>
 
-<!-- ======== side menu ======== -->
+<!-- ======== tab bar ======== -->
 <style>
-#scrim{position:fixed;inset:0;background:#0006;z-index:30}
-#drawer{position:fixed;top:0;bottom:0;left:0;width:min(300px,84vw);z-index:31;background:var(--bg);border-right:1px solid var(--sep);padding:calc(env(safe-area-inset-top) + 14px) 10px 16px;display:flex;flex-direction:column;gap:2px;transform:translateX(-102%);transition:transform .22s ease}
-#drawer.open{transform:none}
-#drawer .brand{display:flex;align-items:center;gap:10px;padding:4px 10px 16px;font:500 20px var(--serif)}
-#drawer .brand svg{width:30px;height:30px}
-#drawer button.nav{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 10px;border-radius:10px;text-align:start;color:var(--ink)}
-#drawer button.nav svg{color:var(--sub)}
-#drawer button.nav[aria-current=page]{background:var(--fill)}
-#drawer .sub{font-size:13px;color:var(--sub);margin:18px 10px 4px}
-#drawer .recentNav{overflow:auto;flex:1}
-#drawer .recentNav button{display:block;width:100%;text-align:start;padding:8px 10px;border-radius:10px;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#drawer .recentNav button:hover,#drawer button.nav:hover{background:var(--fill)}
+#tabs{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--card);border-top:1px solid var(--sep);box-shadow:0 -4px 18px #0b25450f;padding:4px 6px env(safe-area-inset-bottom)}
+#tabs .in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr);align-items:end}
+#tabs button{display:flex;flex-direction:column;align-items:center;gap:1px;min-height:58px;justify-content:center;color:var(--sub);font:400 12px var(--disp)}
+#tabs button[aria-current=page]{color:var(--acc2)}
+#tabs button[aria-current=page] svg{stroke-width:2.1}
+#tabs .fab{align-self:start;margin-top:-22px;width:62px;height:62px;min-height:0;justify-self:center;border-radius:50%;background:var(--acc);color:#fff;box-shadow:0 6px 16px #0d948859,0 0 0 5px var(--card)}
+#tabs .fab svg{width:28px;height:28px;stroke-width:2}
 </style>
-<div id="scrim" hidden></div>
-<nav id="drawer" aria-label="เมนู">
-  <div class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>Petanque Lens</div>
-  <button class="nav" data-tab="home"><svg class="i"><use href="#i-ruler"/></svg>วัดระยะ</button>
-  <button class="nav" data-tab="hist"><svg class="i"><use href="#i-clock"/></svg>ประวัติ</button>
-  <button class="nav" data-tab="help"><svg class="i"><use href="#i-help"/></svg>วิธีใช้</button>
-  <button class="nav" data-tab="set"><svg class="i"><use href="#i-set"/></svg>ตั้งค่า</button>
-  <div class="sub">ล่าสุด</div>
-  <div class="recentNav" id="recentNav"></div>
-</nav>
+<nav id="tabs" aria-label="เมนูหลัก"><div class="in">
+  <button data-tab="home"><svg class="i"><use href="#i-home"/></svg>หน้าแรก</button>
+  <button data-tab="hist"><svg class="i"><use href="#i-clock"/></svg>ประวัติ</button>
+  <button class="fab" id="goShoot4" aria-label="ถ่ายภาพวัดระยะ"><svg class="i"><use href="#i-cam"/></svg></button>
+  <button data-tab="help"><svg class="i"><use href="#i-help"/></svg>วิธีใช้</button>
+  <button data-tab="set"><svg class="i"><use href="#i-set"/></svg>ตั้งค่า</button>
+</div></nav>
 
-<!-- ======== bottom bar ======== -->
+<!-- ======== bottom bar (result) ======== -->
 <style>
-#dock{position:fixed;left:0;right:0;bottom:0;z-index:10;padding:8px 12px calc(env(safe-area-inset-bottom) + 12px);background:linear-gradient(transparent,var(--bg) 30%)}
-#dock .box{max-width:560px;margin:0 auto;background:var(--card);border:1px solid var(--sep);border-radius:22px;box-shadow:0 2px 12px #0000000f;display:flex;align-items:center;gap:6px;padding:8px 8px 8px 6px}
-#dock label,#dock .plus{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;color:var(--sub);border:1px solid var(--sep);flex:none;cursor:pointer}
-#dock .say{flex:1;text-align:start;color:var(--sub);padding:0 6px;min-height:42px}
-#dock .go{width:42px;height:42px;border-radius:12px;background:var(--acc);color:#fff;display:grid;place-items:center;flex:none}
+#dock{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--card);border-top:1px solid var(--sep);box-shadow:0 -4px 18px #0b25450f;padding:10px 16px calc(env(safe-area-inset-bottom) + 10px)}
+#dock .box{max-width:528px;margin:0 auto;display:flex;gap:10px}
+#dock .gal{flex:1;min-height:50px;border-radius:14px;display:flex;align-items:center;justify-content:center;gap:8px;border:1.5px solid var(--sep);color:var(--ink);font:500 15.5px var(--disp);cursor:pointer}
+#dock .go{flex:1.4;min-height:50px;border-radius:14px;display:flex;align-items:center;justify-content:center;gap:8px;background:var(--acc);color:#fff;font:500 16px var(--disp);box-shadow:0 4px 12px #0d948840}
 </style>
 <div id="dock"><div class="box">
-  <label aria-label="เลือกรูปจากเครื่อง"><svg class="i"><use href="#i-plus"/></svg><input type="file" id="pickFile" accept="image/*"></label>
-  <button class="say" id="goShoot2">ถ่ายภาพเพื่อวัดระยะ</button>
-  <button class="go" id="goShoot" aria-label="ถ่ายภาพ"><svg class="i"><use href="#i-cam"/></svg></button>
+  <label class="gal"><svg class="i"><use href="#i-img"/></svg>คลังภาพ<input type="file" id="pickFile" accept="image/*"></label>
+  <button class="go" id="goShoot"><svg class="i"><use href="#i-cam"/></svg>ถ่ายภาพใหม่</button>
+  <button id="goShoot2" hidden></button>
   <input type="file" id="shootFile" accept="image/*" capture="environment">
 </div></div>
 
@@ -1533,15 +1541,13 @@ const opt = () => ({ Db: +$('Db').value || 7.4, Dj: +$('Dj').value || 3, tol: +$
 function show(v) {
   view = v;
   for (const s of ['home', 'result', 'calc', 'hist', 'help', 'set']) $('v-' + s).hidden = s !== v;
-  $('dock').hidden = !(v === 'home' || v === 'result'); closeMenu();
+  $('dock').hidden = v !== 'result'; $('tabs').hidden = !['home', 'hist', 'help', 'set'].includes(v);
   document.querySelectorAll('[data-tab]').forEach(b => { if (b.dataset.tab === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   if (v === 'hist' || v === 'home') renderHistory();
   window.scrollTo(0, 0);
 }
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => show(b.dataset.tab));
-const openMenu = () => { $('drawer').classList.add('open'); $('scrim').hidden = false; };
-function closeMenu() { $('drawer').classList.remove('open'); $('scrim').hidden = true; }
-document.querySelectorAll('.menuBtn').forEach(b => b.onclick = openMenu); $('scrim').onclick = closeMenu;
+function closeMenu() {}
 
 // ---------- image in ----------
 function setImage(src, demo, restore) {
@@ -1719,7 +1725,7 @@ function draw() {
   const ring = (c, color, lw, dash) => { ctx.beginPath(); const O = trueOutline(c);
     if (O && O.length > 8) { O.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); } else ctx.arc(c.cx, c.cy, c.r, 0, 7); ctx.lineWidth = lw * u; ctx.strokeStyle = color; ctx.setLineDash(dash ? [5 * u, 4 * u] : []); ctx.stroke(); ctx.setLineDash([]); };
   const badge = (x, y, txt, bg) => {
-    ctx.font = `600 ${12 * u}px system-ui, sans-serif`;
+    ctx.font = `500 ${12.5 * u}px Kanit, system-ui, sans-serif`;
     const tw = ctx.measureText(txt).width, ww = Math.max(tw + 10 * u, 18 * u);
     ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(x - ww / 2, y - 9 * u, ww, 18 * u, 9 * u); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y + 0.5 * u); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
@@ -1759,7 +1765,7 @@ function draw() {
   };
   const rankNum = (c, n) => {
     const fs = Math.max(14 * u, c.r * 1.15);
-    ctx.font = `700 ${fs}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `600 ${fs}px Kanit, system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineWidth = fs * 0.12; ctx.strokeStyle = '#0b3b37'; ctx.strokeText(String(n), c.cx, c.cy + fs * 0.04);
     ctx.fillStyle = '#ffffff'; ctx.fillText(String(n), c.cx, c.cy + fs * 0.04);
     ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
@@ -2037,7 +2043,6 @@ function renderHistory() {
   $('histList').innerHTML = rows.join('') || '<div class="row"><span class="t" style="color:var(--sub)">ยังไม่มีประวัติ กด "บันทึก" ในหน้าผลการวัดเพื่อเก็บไว้</span></div>';
   $('histNote').textContent = H.length ? 'เก็บไว้ในเครื่องนี้ 12 รายการล่าสุด' : '';
   $('recentWrap').hidden = !H.length; $('recent').innerHTML = rows.slice(0, 3).join('');
-  $('recentNav').innerHTML = H.map((x, i) => `<button data-h="${i}">${esc(x.text)}</button>`).join('') || '<p class="foot" style="margin:4px 10px">ยังไม่มี</p>';
 }
 function openHist(i) {
   const x = store.get('pq-hist', [])[i]; if (!x) return;
@@ -2163,11 +2168,11 @@ $('zeroSet').onclick = () => {
   $('zeroSheet').hidden = true; levelSince = 0; hold = null;
 };
 $('zeroReset').onclick = () => { zero = { b: 0, g: 0 }; try { localStorage.removeItem('pq_zero'); } catch (e) {} $('zeroSheet').hidden = true; };
-$('goShoot').onclick = startShoot; $('goShoot2').onclick = startShoot;
+$('goShoot').onclick = startShoot; $('goShoot2').onclick = startShoot; $('goShoot3').onclick = startShoot; $('goShoot4').onclick = startShoot;
 $('camClose').onclick = closeCam; $('snap').onclick = () => snap();
 $('autoSnap').onclick = () => { auto = !auto; $('autoSnap').setAttribute('aria-pressed', auto); };
 $('shootFile').onchange = e => { loadFile(e.target.files[0]); e.target.value = ''; };
-$('pickFile').onchange = e => { loadFile(e.target.files[0]); e.target.value = ''; };
+$('pickFile').onchange = $('pickFile2').onchange = e => { loadFile(e.target.files[0]); e.target.value = ''; };
 $('camPick').onchange = e => { closeCam(); loadFile(e.target.files[0]); e.target.value = ''; };
 $('calibFile').onchange = e => { st.calib = true; loadFile(e.target.files[0]); e.target.value = ''; };
 const demo = kind => { const S = PQ.scene(kind, kind === 'red' ? { b: 8, g: -5 } : null); setImage(drawScene(S), S); };

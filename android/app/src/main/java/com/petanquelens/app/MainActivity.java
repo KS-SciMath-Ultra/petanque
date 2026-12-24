@@ -48,13 +48,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(Color.parseColor("#f5f4ef"));
-        if (Build.VERSION.SDK_INT >= 23) {
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-        }
+        // navy status bar with white icons, the colour of the app's title bar
+        getWindow().setStatusBarColor(Color.parseColor("#0b2545"));
 
         web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#f5f4ef"));
+        web.setBackgroundColor(Color.parseColor("#eef2f6"));
         setContentView(web);
 
         WebSettings s = web.getSettings();
