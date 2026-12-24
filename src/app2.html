@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#eef2f6,#08131f);--card:light-dark(#ffffff,#10202f);--ink:light-dark(#0d1b2a,#e6eef7);--sub:light-dark(#5a6b7e,#8fa3b8);--sep:light-dark(#dbe3ec,#1f3448);--fill:light-dark(#e6edf4,#172b3f);--nav:light-dark(#0b2545,#0b1d31);--acc:#0d9488;--chip:light-dark(#0b2545,#0d9488);--acc2:light-dark(#0f766e,#2dd4bf);--ta:light-dark(#1d64d8,#6ea8ff);--tb:light-dark(#d9452f,#ff8a73);--ok:light-dark(#15803d,#6fd08c);--warn:light-dark(#b45309,#f0a64e);--disp:"Kanit","IBM Plex Sans Thai",system-ui,sans-serif;--body:"IBM Plex Sans Thai","Kanit",system-ui,sans-serif;--serif:var(--disp)}
+:root{color-scheme:light dark;--bg:light-dark(#eef2f6,#08131f);--card:light-dark(#ffffff,#10202f);--ink:light-dark(#0d1b2a,#e6eef7);--sub:light-dark(#5a6b7e,#8fa3b8);--sep:light-dark(#dbe3ec,#1f3448);--fill:light-dark(#e6edf4,#172b3f);--nav:light-dark(#0b2545,#0b1d31);--acc:#0d9488;--chip:light-dark(#0b2545,#0d9488);--acc2:light-dark(#0f766e,#2dd4bf);--ta:light-dark(#1d64d8,#6ea8ff);--tb:light-dark(#d9452f,#ff8a73);--ok:light-dark(#15803d,#6fd08c);--warn:light-dark(#b45309,#f0a64e);--disp:"TH Sarabun New",system-ui,sans-serif;--body:"TH Sarabun New",system-ui,sans-serif;--serif:var(--disp)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
@@ -252,7 +252,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
     </div>
     <div class="cap"></div>
     <div class="group plain"><button class="row" id="clearHist"><span class="t" style="color:var(--tb)">ล้างประวัติทั้งหมด</span></button></div>
-    <p class="foot">Petanque Lens เวอร์ชัน 2.0</p>
+    <p class="foot">Petanque Lens เวอร์ชัน 2.1</p>
   </section>
 </div>
 
@@ -518,7 +518,7 @@ function dropNonBoules() {
     m.balls.forEach((b, i) => {
       const sb = st.balls[i]; if (sb.manual || sb.tapped || (sb.metal && m.tiltSrc !== 'sensor')) return;   // without the sensor the sizes are less sure: keep balls the field detector checked
       const out = D => !(D >= D_MIN && D <= D_MAX);
-      if ((out(2 * b.r) && out(b.dJack)) || b.round > ROUND_MAX) bad.add(i);
+      if ((out(2 * (b.rSeen || b.r)) && out(b.dJack)) || b.round > ROUND_MAX) bad.add(i);   // the size seen in the picture, before a checked ball is given the set size
     });
     if (!bad.size || bad.size === st.balls.filter(b => !b.manual && !b.tapped).length) break;   // never drop every ball
     dropped += bad.size; st.balls = st.balls.filter((_, i) => !bad.has(i)); st.balls.forEach(b => { b.outlier = false; });
@@ -552,7 +552,7 @@ function measure() {
   let m = PQ.measure({ ...base, ground: st.ground });
   // a photo from the gallery (no tilt from the sensor) where the boules alone do not give the ground: find the ground from
   // the jack and the boules together (the jack's outline is now measured on the full-size photo, so its size can be used)
-  if (m && (m.tiltSrc === 'direct' || m.tiltSrc === 'size') && !st.ground && !st.tilt && !st.demo && o.autoTilt !== false && st.balls.length >= 2) {
+  if (m && m.tiltSrc === 'direct' && !st.ground && !st.tilt && !st.demo && o.autoTilt !== false && st.balls.length >= 2) {
     const sightOf = c => { const k = c.pts && c.pts.length >= 8 ? PQ.fitCone(c.pts, f, st.w / 2, st.h / 2) : null; if (k) return k; const q = [(c.cx - st.w / 2) / f, (c.cy - st.h / 2) / f, 1], n = Math.hypot(q[0], q[1], 1), t = Math.atan(c.r / f); return { a: q.map(v => v / n), sinA: Math.sin(t) }; };
     const pts = [{ c: st.jack, D: o.Dj, team: 'J' }, ...st.balls.map(c => ({ c, D: o.Db }))].map(p => { const sg = sightOf(p.c), L = p.D / 2 / sg.sinA; return { ...p, P: sg.a.map(v => v * L), q: sg.a.map(v => v / sg.a[2]) }; });
     // the jack and every boule give the ground together; one whose height disagrees clearly with the rest is left out
@@ -570,7 +570,7 @@ function measure() {
   // A ball the detector checked (round, smooth, shiny, the right size in the picture) or that the user tapped is a boule:
   // it is never shown as "?". When its size does not agree with the others it is left out of the camera height (as above)
   // and measured from its centre with the set diameter of a boule.
-  m.balls.forEach((b, i) => { const sb = st.balls[i]; if (b.outlier && sb && (sb.metal || sb.tapped || sb.manual) && 2 * b.r >= 5 && 2 * b.r <= 10.5) { b.outlier = false; sb.outlier = false; b.r = o.Db / 2; b.edge = b.edgeRaw = b.centre - b.r - m.J.r; b.sizeOff = true; } });
+  m.balls.forEach((b, i) => { const sb = st.balls[i]; if (b.outlier && sb && (sb.metal || sb.tapped || sb.manual) && 2 * b.r >= 5 && 2 * b.r <= 10.5) { b.outlier = false; sb.outlier = false; b.rSeen = b.r; b.r = o.Db / 2; b.edge = b.edgeRaw = b.centre - b.r - m.J.r; b.sizeOff = true; } });
   m.toCentre = o.toCentre;
   if (o.toCentre) m.balls.forEach(b => { b.edge += m.J.r; b.edgeRaw += m.J.r; });
   m.f = f; m.sorted = m.balls.filter(b => !b.outlier).sort((a, b) => a.edge - b.edge); m.sorted.forEach((b, k) => b.rank = k + 1);
@@ -589,7 +589,7 @@ function draw() {
   const ring = (c, color, lw, dash) => { ctx.beginPath(); const O = trueOutline(c);
     if (O && O.length > 8) { O.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); } else ctx.arc(c.cx, c.cy, c.r, 0, 7); ctx.lineWidth = lw * u; ctx.strokeStyle = color; ctx.setLineDash(dash ? [5 * u, 4 * u] : []); ctx.stroke(); ctx.setLineDash([]); };
   const badge = (x, y, txt, bg) => {
-    ctx.font = `500 ${12.5 * u}px Kanit, system-ui, sans-serif`;
+    ctx.font = `700 ${12.5 * u}px "TH Sarabun New", system-ui, sans-serif`;
     const tw = ctx.measureText(txt).width, ww = Math.max(tw + 10 * u, 18 * u);
     ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(x - ww / 2, y - 9 * u, ww, 18 * u, 9 * u); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y + 0.5 * u); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
@@ -628,8 +628,8 @@ function draw() {
     ctx.lineWidth = lw * u; ctx.strokeStyle = '#8ff3e6'; ctx.stroke();
   };
   const rankNum = (c, n) => {
-    const fs = Math.max(14 * u, c.r * 1.15);
-    ctx.font = `600 ${fs}px Kanit, system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const fs = Math.max(13 * u, c.r * 0.95);
+    ctx.font = `700 ${fs}px "TH Sarabun New", system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineWidth = fs * 0.12; ctx.strokeStyle = '#0b3b37'; ctx.strokeText(String(n), c.cx, c.cy + fs * 0.04);
     ctx.fillStyle = '#ffffff'; ctx.fillText(String(n), c.cx, c.cy + fs * 0.04);
     ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
@@ -643,6 +643,14 @@ function draw() {
     rankNum(b, mb.rank);
     badge(b.cx, b.cy + b.r + 12 * u, `${f2(mb.edge)} cm`, '#000000b0');
   });
+  // the point every distance is measured from: the jack's centre, found in 3D and drawn back into the picture
+  if (st.jack) {
+    let jx = st.jack.cx, jy = st.jack.cy;
+    const c = M && M.cam; if (c && c.P0 && c.P0[2] > 0 && c.f) { jx = c.u0 + c.f * c.P0[0] / c.P0[2]; jy = c.v0 + c.f * c.P0[1] / c.P0[2]; }
+    const rd = Math.max(2.6 * u, st.jack.r * 0.2);
+    ctx.beginPath(); ctx.arc(jx, jy, rd + 1.3 * u, 0, 7); ctx.fillStyle = '#ffffff'; ctx.fill();
+    ctx.beginPath(); ctx.arc(jx, jy, rd, 0, 7); ctx.fillStyle = '#e11d2e'; ctx.fill();
+  }
 }
 
 // ---------- result panels ----------
