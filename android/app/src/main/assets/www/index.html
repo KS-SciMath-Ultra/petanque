@@ -1237,7 +1237,7 @@ const PQD = (() => {
     }
     const F = box(box(F0, w, h), w, h);
     const smp = []; for (let i = 0; i < n; i += 7) smp.push(L[i]); smp.sort((a, b) => a - b);
-    return { w, h, L, F, C, V, H, G, L95: smp[Math.floor(smp.length * 0.95)] };
+    return { w, h, L, F, C, V, H, G, rgb: data, L95: smp[Math.floor(smp.length * 0.95)] };
   }
   // fine detail (texture): brightness minus its blur, squared, blurred again, on a log scale; and the brightness
   // gradient. The blur widths follow the expected size R of a boule in the picture.
@@ -1731,7 +1731,7 @@ const PQD = (() => {
     // bigger than the ball or not centred on it)
     const mo = all[all.length >> 1]; let lk = 0, nl = 0;
     for (const [u, v] of DISC) { const t = tm(D, cx + u / 0.78 * 0.85 * r, cy + v / 0.78 * 0.85 * r); if (isNaN(t)) continue; nl++; if (t > mo - 0.2) lk++; }
-    return { d: mo - mi, sup: sup / ns, leak: nl ? lk / nl : 1 };
+    return { d: mo - mi, sup: sup / ns, leak: nl ? lk / nl : 1, mo, mi };
   }
   // the ground is textured (grass, soil, gravel) when its fine detail is well above that of smooth metal
   function textured(D) {
@@ -2405,7 +2405,306 @@ const PQD = (() => {
     const sd = A > 0 ? Math.sqrt(s2 / A) : Infinity;
     return { fr, sd, n, s2, grid, per: per.map(x => x.fr), spread, nFar: far.length };
   }
-  return { prep, texture, midTexture, coarse, coarseOutline, verify, localHough, inside, edgeRefine, findJack, jackAt, findBoules, bouleAt, outline, check, textured, colourOutline, circleFit, discScore, groundTexture, downOf, groundLines, groundFromLines, squareness, sphereFit, coneRing, silhouette, focalFromSpheres, coneFitPts, coneRansac, ellRad };
+  // ---------- boules by their round edge (sand, gravel, grass, tiles; sun or shade) ----------
+  // A boule seen from above is a circle of the size the jack gives (Db / Dj times the jack); stones are smaller, shoes and
+  // shadows bigger and not round. Edges are taken from brightness and from two colour differences (red - green and
+  // yellow - blue: a steel ball reflects the sky, so it is bluer than sand even where it is as bright), so a ball is seen
+  // when its brightness is close to the ground's. Every edge votes for the centres of circles of the expected size along
+  // its direction; each strong vote is then checked ray by ray around it.
+  const EW = [1, 0.8, 0.8];
+  function edgePrep(D, R) {
+    const key = Math.round(R * 4);
+    if (D.EG && D.egKey === key) return D;
+    const { w, h } = D, n = w * h, d = D.rgb, s = Math.max(0.7, R / 22);
+    const C0 = new Float32Array(n), C1 = new Float32Array(n), C2 = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const r = d[4 * i], g = d[4 * i + 1], b = d[4 * i + 2]; C0[i] = 0.299 * r + 0.587 * g + 0.114 * b; C1[i] = r - g; C2[i] = (r + g) / 2 - b; }
+    const gx = [], gy = [];
+    for (const C of [C0, C1, C2]) {
+      const S = gauss(C, w, h, s), X = new Float32Array(n), Y = new Float32Array(n);
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; X[i] = (S[i + 1] - S[i - 1]) / 2; Y[i] = (S[i + w] - S[i - w]) / 2; }
+      gx.push(X); gy.push(Y);
+    }
+    const M = new Float32Array(n), UX = new Float32Array(n), UY = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      let a = 0, b = 0, c = 0;
+      for (let k = 0; k < 3; k++) { const p = EW[k] * gx[k][i], q = EW[k] * gy[k][i]; a += p * p; b += p * q; c += q * q; }
+      const m = (a + c) / 2, e = Math.sqrt(((a - c) / 2) ** 2 + b * b), l1 = m + e;
+      M[i] = Math.sqrt(l1);
+      // direction of the strongest change: the eigenvector of the structure tensor for its larger eigenvalue
+      let ex = b, ey = l1 - a; if (Math.abs(ex) + Math.abs(ey) < 1e-9) { ex = l1 - c; ey = b; } if (Math.abs(ex) + Math.abs(ey) < 1e-9) { ex = 1; ey = 0; }
+      const nn = Math.sqrt(ex * ex + ey * ey); UX[i] = ex / nn; UY[i] = ey / nn;
+    }
+    D.EG = { gx, gy, M, UX, UY, s }; D.egKey = key;
+    return D;
+  }
+  // the edge strength along direction (dx, dy) at (x, y): how much the colour changes in that direction
+  function edgeAlong(D, x, y, dx, dy) {
+    const E = D.EG; let v = 0;
+    for (let k = 0; k < 3; k++) { const p = at(E.gx[k], D, x, y), q = at(E.gy[k], D, x, y); if (isNaN(p)) return NaN; const t = EW[k] * (p * dx + q * dy); v += t * t; }
+    return Math.sqrt(v);
+  }
+  // votes for circle centres; returns the strongest places (x, y, s)
+  function circleVotes(D, R, kLo, kHi, maxN) {
+    const { w, h } = D, { M, UX, UY } = D.EG, n = w * h, kept = [];
+    for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
+      const i = y * w + x, m = M[i]; if (m < 1.5) continue;
+      const ox = Math.round(UX[i]), oy = Math.round(UY[i]);
+      if (m >= M[i + oy * w + ox] && m > M[i - oy * w - ox]) kept.push(i);
+    }
+    if (!kept.length) return [];
+    const smp = []; for (let j = 0; j < kept.length; j += 7) smp.push(M[kept[j]]); smp.sort((a, b) => a - b);
+    const lo = smp[Math.floor(smp.length * 0.35)], cap = smp[Math.floor(smp.length * 0.85)];
+    const acc = new Float32Array(n), r0 = kLo * R, r1 = kHi * R;
+    for (const i of kept) {
+      const m = M[i]; if (m < lo) continue;
+      const x = i % w, y = (i - x) / w, ux = UX[i], uy = UY[i], wt = Math.min(1, m / cap);
+      for (let r = r0; r <= r1; r += 1) {
+        const vw = wt * R / r;
+        let X = Math.round(x + ux * r), Y = Math.round(y + uy * r); if (X >= 0 && Y >= 0 && X < w && Y < h) acc[Y * w + X] += vw;
+        X = Math.round(x - ux * r); Y = Math.round(y - uy * r); if (X >= 0 && Y >= 0 && X < w && Y < h) acc[Y * w + X] += vw;
+      }
+    }
+    const A = gauss(acc, w, h, Math.max(1, R / 14)), cand = [];
+    const vs = []; for (let i = 0; i < n; i += 13) vs.push(A[i]); vs.sort((a, b) => a - b);
+    const thr = vs[Math.floor(vs.length * 0.8)]; D.EG.acc = A; D.EG.thr = thr;
+    // on coarse ground (gravel, soil, grass) a boule is also a smooth patch: places whose inside is smoother than the ring
+    // around them get up to three times their votes (on smooth ground this changes nothing)
+    const smooth = D.Tm ? (x, y) => { const c = coarseFast(D, x, y, R); return c > -1e8 ? 1 + 2 * Math.max(0, Math.min(1, c / 0.6)) : 1; } : () => 1;
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x, v = A[i]; if (v <= thr) continue;
+      if (v >= A[i - 1] && v >= A[i + 1] && v >= A[i - w] && v >= A[i + w] && v > A[i - w - 1] && v > A[i + w + 1]) cand.push({ x, y, s: v * smooth(x, y), v });
+    }
+    cand.sort((a, b) => b.s - a.s);
+    const out = [];
+    for (const c of cand) { if (out.some(o => Math.hypot(o.x - c.x, o.y - c.y) < 0.35 * R)) continue; out.push(c); if (out.length >= (maxN || 80)) break; }
+    return out;
+  }
+  // Ray check of a circle (or of the ellipse a sphere makes away from the picture's middle, when the camera is given):
+  // along N rays the edge strength is sampled; the peaks near the expected edge are collected and a circle (in the
+  // picture squeezed by cos θ) is fitted to them by random samples (RANSAC), so stones and shadows touching the ball, and
+  // the side where the ball meets its own shadow, do not pull it. Returns how much of the outline is found (frac), the
+  // largest gap without an edge (gap, degrees), how strong the edge is against the ray's usual detail (strength),
+  // and the spread of the edge points about the fitted outline (rms, as a fraction of r).
+  function rayCheck(D, cx, cy, r0, o = {}) {
+    const N = o.N || 72, lo = o.lo || 0.8, hi = o.hi || 1.22;
+    let u = [1, 0], k = 1;
+    if (o.f) { const dx = cx - o.u0, dy = cy - o.v0, dd = Math.hypot(dx, dy); if (dd > 1) u = [dx / dd, dy / dd]; k = Math.cos(Math.atan(dd / o.f)); }
+    const v = [-u[1], u[0]], rays = [];
+    const sq = (x, y) => { const rx = x - cx, ry = y - cy, a = rx * u[0] + ry * u[1], t = rx * v[0] + ry * v[1]; return [cx + a * k * u[0] + t * v[0], cy + a * k * u[1] + t * v[1]]; };
+    for (let j = 0; j < N; j++) {
+      const ph = 2 * Math.PI * j / N, ex = Math.cos(ph) / k * u[0] + Math.sin(ph) * v[0], ey = Math.cos(ph) / k * u[1] + Math.sin(ph) * v[1], L = Math.hypot(ex, ey), dx = ex / L, dy = ey / L, R0 = r0 * L;
+      const t0 = 0.45 * R0, t1 = 1.6 * R0, st = Math.max(o.step || 0.35, R0 / (o.spr || 80)), g = [];
+      for (let t = t0; t <= t1; t += st) g.push(edgeAlong(D, cx + dx * t, cy + dy * t, dx, dy));
+      if (g.some(isNaN)) { rays.push(null); continue; }
+      const srt = g.slice().sort((a, b) => a - b), noise = Math.max(0.5, srt[srt.length >> 1]), pk = [];
+      for (let q = 1; q < g.length - 1; q++) {
+        const t = t0 + q * st; if (t < lo * R0 || t > hi * R0) continue;
+        if (g[q] >= g[q - 1] && g[q] > g[q + 1]) { const den = g[q - 1] - 2 * g[q] + g[q + 1], off = den < 0 ? 0.5 * (g[q - 1] - g[q + 1]) / den : 0, tt = t + off * st; const P = sq(cx + dx * tt, cy + dy * tt); pk.push({ x: P[0], y: P[1], X: cx + dx * tt, Y: cy + dy * tt, v: g[q] / noise, raw: g[q] }); }
+      }
+      pk.sort((a, b) => b.v - a.v);
+      // in sunshine the side of the ball facing its own shadow has no clear edge (dark ball, dark shadow) and the shadow's
+      // far edge looks like one: that side counts less
+      const sw = o.sun ? 1 - 0.75 * Math.max(0, Math.min(1, (-(dx * o.sun.x + dy * o.sun.y) - 0.15) / 0.5)) : 1;
+      rays.push({ ph, pk: pk.slice(0, 3), noise, sw });
+    }
+    const use = rays.map((r, j) => r && r.pk.length ? j : -1).filter(j => j >= 0);
+    if (use.length < 0.35 * N) return null;
+    const tol = Math.max(0.9, (o.tol || 0.03) * r0);
+    const score = c => { let s = 0; const inl = []; for (const j of use) { let b = null; for (const p of rays[j].pk) { const e = Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r); if (e < tol && (!b || p.v > b.v)) b = p; } if (b) { s += rays[j].sw * Math.min(4, b.v); inl.push({ j, p: b }); } } return { s, inl }; };
+    let seed = 12345;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    const da = (p, q) => { const d = Math.abs(p - q) % N; return Math.min(d, N - d); };
+    const ransac = rMin => {
+      let best = null;
+      for (let it = 0; it < (o.iters || 220); it++) {
+        const a = use[Math.floor(rnd() * use.length)], b = use[Math.floor(rnd() * use.length)], c = use[Math.floor(rnd() * use.length)];
+        if (da(a, b) < N / 10 || da(b, c) < N / 10 || da(a, c) < N / 10) continue;
+        const pick = j => { const P = rays[j].pk; return P[rnd() < 0.6 ? 0 : Math.floor(rnd() * P.length)]; };
+        const c3 = circle3(pick(a), pick(b), pick(c)); if (!c3) continue;
+        if (c3.r < Math.max(rMin, lo * r0) || c3.r > hi * r0 || Math.hypot(c3.cx - cx, c3.cy - cy) > 0.4 * r0) continue;
+        const sc = score(c3); if (!best || sc.s > best.s) best = { ...sc, c: c3 };
+      }
+      return best;
+    };
+    let best = ransac(0);
+    if (!best || best.inl.length < 5) return null;
+
+    // least squares on the inliers, then collect inliers again (twice)
+    let c = best.c, inl = best.inl;
+    for (let rep = 0; rep < 2; rep++) {
+      const f = circleFit(inl.map(q => ({ x: q.p.x, y: q.p.y }))); if (!f || !(f.r > 0)) break;
+      const sc = score(f); if (sc.inl.length < 0.8 * inl.length) break; c = f; inl = sc.inl;
+    }
+    const ang = inl.map(q => q.j).sort((a, b) => a - b); let gap = 0;
+    for (let q = 0; q < ang.length; q++) { const d = (q ? ang[q] - ang[q - 1] : ang[0] + N - ang[ang.length - 1]); gap = Math.max(gap, d); }
+    const res = inl.map(q => Math.hypot(q.p.x - c.cx, q.p.y - c.cy) - c.r), rms = Math.sqrt(res.reduce((s, e) => s + e * e, 0) / res.length);
+    const sv = inl.map(q => q.p.v).sort((a, b) => a - b);
+    // how many rays have their strongest edge on the outline, and how much of the outline comes in unbroken runs
+    const top1 = inl.filter(q => rays[q.j].pk[0] === q.p).length / N, on = new Set(inl.map(q => q.j));
+    let runs = 0; for (const j of on) if (on.has((j + 1) % N) || on.has((j + N - 1) % N)) runs++;
+    // the centre found is in the squeezed picture: undo the squeeze
+    const rx = c.cx - cx, ry = c.cy - cy, aa = rx * u[0] + ry * u[1], tt = rx * v[0] + ry * v[1];
+    return { cx: cx + aa / k * u[0] + tt * v[0], cy: cy + aa / k * u[1] + tt * v[1], r: c.r, k, frac: inl.length / N, gap: gap * 360 / N, strength: sv[sv.length >> 1], rms: rms / c.r,
+      pts: inl.map(q => ({ x: q.p.X, y: q.p.Y })), rays: inl.length, top1, cont: runs / N,
+      // how much of the outline found lies on the sides away from the shadow (in sunshine; 1 without the sun)
+      sunFrac: inl.reduce((a, q) => a + rays[q.j].sw * Math.min(4, q.p.v), 0) / Math.max(1e-9, inl.reduce((a, q) => a + Math.min(4, q.p.v), 0)) };
+  }
+  function circle3(p, q, s) {
+    const ax = p.x, ay = p.y, bx = q.x, by = q.y, cx = s.x, cy = s.y, d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+    if (Math.abs(d) < 1e-9) return null;
+    const a2 = ax * ax + ay * ay, b2 = bx * bx + by * by, c2 = cx * cx + cy * cy;
+    const ux = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d, uy = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d;
+    return { cx: ux, cy: uy, r: Math.hypot(ax - ux, ay - uy) };
+  }
+  // what the inside of a circle looks like next to the ground around it (from the picture's own pixels)
+  function lookAround(D, cx, cy, r) {
+    const d = D.rgb, Lin = [], Sin = [], Lout = [], Cin = [], Cout = [], Bin = [], Bout = [];
+    const step = Math.max(1, Math.round(r / 14));
+    for (let y = Math.round(cy - 1.7 * r); y <= cy + 1.7 * r; y += step) for (let x = Math.round(cx - 1.7 * r); x <= cx + 1.7 * r; x += step) {
+      if (x < 0 || y < 0 || x >= D.w || y >= D.h) continue;
+      const q = Math.hypot(x - cx, y - cy) / r; if (q > 1.7 || (q > 0.8 && q < 1.3)) continue;
+      const i = 4 * (y * D.w + x), R = d[i], G = d[i + 1], B = d[i + 2], mx = Math.max(R, G, B), mn = Math.min(R, G, B), L = 0.299 * R + 0.587 * G + 0.114 * B;
+      if (q <= 0.8) { Lin.push(L); Sin.push(mx ? (mx - mn) / mx : 0); Cin.push(R - G); Bin.push((R + G) / 2 - B); } else { Lout.push(L); Cout.push(R - G); Bout.push((R + G) / 2 - B); }
+    }
+    if (Lin.length < 20 || Lout.length < 20) return null;
+    const p = (A, f) => { const S = A.slice().sort((a, b) => a - b); return S[Math.min(S.length - 1, Math.floor(S.length * f))]; };
+    return { p5: p(Lin, 0.05), p50: p(Lin, 0.5), p95: p(Lin, 0.95), p99: p(Lin, 0.99), sat: p(Sin, 0.5), rg: p(Cin, 0.5), yb: p(Bin, 0.5), out50: p(Lout, 0.5), out95: p(Lout, 0.95), rgOut: p(Cout, 0.5), ybOut: p(Bout, 0.5), green: Cin.filter(c => c < -8).length / Cin.length };
+  }
+  // all boules in the picture: R is the expected radius (pixels of D), kLo..kHi the range of sizes allowed (a level photo:
+  // all balls are within a few per cent of the same size; a tilted photo: from far to near), cam = {f, u0, v0} or null
+  function findBoulesEdge(D, R, jack, o = {}) {
+    edgePrep(D, R);
+    midTexture(D, R);
+    const kLo = o.kLo || 0.82, kHi = o.kHi || 1.2, cand = circleVotes(D, R, kLo, kHi, o.maxN || 130), ok = [], done = [];
+    const cam = { f: o.f, u0: o.u0, v0: o.v0, sun: o.sun };
+    for (const c of cand) {
+      if (jack && Math.hypot(c.x - jack.cx, c.y - jack.cy) < 0.7 * R + 0.5 * jack.r) continue;
+      // a quick look on 36 rays, then the full check on 72 rays around what it found
+      const q0 = rayCheck(D, c.x, c.y, R, { N: 36, iters: 120, lo: kLo, hi: kHi, ...cam });
+      if (!q0 || q0.frac < 0.4) continue;
+      if (q0.top1 < 0.38 || q0.frac < 0.45) {
+        // a faint edge passes on to the full check only on coarse ground where the inside is clearly smooth
+        const c0 = coarse(D, c.x, c.y, R); if (!(c0 && c0.mo > 1.2 && c0.d >= 0.35 && c0.leak <= 0.2)) continue;
+      }
+      if (done.some(d => Math.hypot(d.cx - q0.cx, d.cy - q0.cy) < 0.15 * R)) continue;
+      const q = rayCheck(D, q0.cx, q0.cy, q0.r, { lo: kLo * R / q0.r, hi: kHi * R / q0.r, ...cam });
+      if (!q) continue;
+      done.push(q);
+      const L = lookAround(D, q.cx, q.cy, q.r), cs = coarse(D, q.cx, q.cy, q.r);
+      q.look = L; q.votes = c.s; q.tex = cs;
+      const why = edgeWhy(q, L, R, kLo, kHi, jack);
+      q.why = why;
+      q.quality = (q.top1 + 0.5 * (q.texScore || 0)) * Math.min(1, q.strength / 3) * Math.max(0, 1 - 8 * q.rms) * (o.sun ? Math.min(1.2, q.sunFrac / 0.7) : 1);
+      if (o.debug) o.debug.push({ x: c.x, y: c.y, s: +c.s.toFixed(2), cx: +q.cx.toFixed(1), cy: +q.cy.toFixed(1), r: +q.r.toFixed(1), frac: +q.frac.toFixed(2), top1: +q.top1.toFixed(2), cont: +q.cont.toFixed(2), gap: Math.round(q.gap), str: +q.strength.toFixed(2), rms: +q.rms.toFixed(3), tex: cs && [+cs.d.toFixed(2), +cs.sup.toFixed(2), +(cs.leak || 0).toFixed(2), +cs.mo.toFixed(2)], why, L: L && { p5: Math.round(L.p5), p50: Math.round(L.p50), p95: Math.round(L.p95), out: Math.round(L.out50), sat: +L.sat.toFixed(2), yb: Math.round(L.yb), ybOut: Math.round(L.ybOut), g: +L.green.toFixed(2) } });
+      if (!why) ok.push(q);
+    }
+    ok.sort((a, b) => b.quality - a.quality);
+    const out = [];
+    for (const q of ok) { if (out.some(f => Math.hypot(f.cx - q.cx, f.cy - q.cy) < 0.8 * (f.r + q.r))) continue; out.push(q); if (out.length >= 13) break; }
+    return out;
+  }
+  // the same checks for one object found some other way: { why, quality, ... } ('' why: it may be a boule)
+  function edgeVerdict(D, c, R, jack, o = {}) {
+    edgePrep(D, R); midTexture(D, R);   // at the scale of the expected boule (shared with the edge search), whatever c's size
+    const q = rayCheck(D, c.cx, c.cy, c.r, { lo: 0.8, hi: 1.22, f: o.f, u0: o.u0, v0: o.v0, sun: o.sun });
+    if (!q) return { why: 'no edge', quality: 0 };
+    const L = lookAround(D, q.cx, q.cy, q.r); q.tex = coarse(D, q.cx, q.cy, q.r);
+    q.why = edgeWhy(q, L, R, 0.7, 1.35, jack);
+    q.quality = (q.top1 + 0.5 * (q.texScore || 0)) * Math.min(1, q.strength / 3) * Math.max(0, 1 - 8 * q.rms);
+    return q;
+  }
+  // why a checked circle is not a boule ('' when it may be one)
+  function edgeWhy(q, L, R, kLo, kHi, jack) {
+    if (q.r < kLo * R * 0.97 || q.r > kHi * R * 1.03) return 'size';
+    if (q.frac < 0.44) return 'outline ' + q.frac.toFixed(2);
+    if (q.gap > 125) return 'gap ' + Math.round(q.gap);
+    if (q.strength < 5 && q.frac < 0.5 && !(q.tex && q.tex.mo > 1.2)) return 'outline ' + q.frac.toFixed(2);
+    if (q.rms > 0.045) return 'ragged';
+    if (jack && Math.hypot(q.cx - jack.cx, q.cy - jack.cy) < q.r + 0.3 * jack.r) return 'jack';
+    // a clear outline on plain ground (tiles, concrete): a boule's edge is much stronger than anything else on the rays
+    const clean = q.strength >= 5, coarseGround = q.tex && q.tex.mo > 1.2;
+    if (clean) { if (q.top1 < 0.5) return 'top1 ' + q.top1.toFixed(2); }
+    else if (coarseGround) {
+      // on gravel, soil or grass the inside of a boule is clearly smoother than the ground around it; that and the round
+      // edge together decide (a shiny ball's edge can be faint where it mirrors the ground next to it)
+      const t = q.tex, ts = Math.max(0, Math.min(1, (t.d - 0.15) / 0.4)) * (1 - Math.max(0, Math.min(1, t.leak / 0.5))) * t.sup;
+      q.texScore = ts;
+      if (q.strength < 1.6) return 'weak ' + q.strength.toFixed(2);
+      const strongEdge = q.top1 >= 0.7 && q.strength >= 2.3 && q.frac >= 0.7;   // a round edge this complete is not gravel
+      if (strongEdge) { if (L && L.p95 - L.p5 < 25) return 'flat'; }
+      else if (q.frac < (ts >= 0.8 ? 0.44 : 0.5) || q.top1 < (ts >= 0.8 ? 0.28 : 0.38) || ts < 0.3 || q.top1 + 0.5 * ts < (q.strength >= 3 ? 0.75 : 0.8)) return 'coarse ' + q.top1.toFixed(2) + '/' + ts.toFixed(2);
+      else if (L && L.p95 - L.p5 < 60) return 'flat';   // a bare patch of sand among stones is smooth too, but has no bright and dark sides
+    } else if (q.frac < 0.5 || q.top1 < 0.6 || q.strength < 2.5) return 'faint';
+    if (!L) return 'look';
+    if (L.sat > 0.45 && !(L.rg > 10 && L.yb > 10)) return 'paint';   // strong colour that is not the brown of rust or bronze
+    if (L.p95 - L.p5 < 30) return 'flat';
+    return '';
+  }
+  // The exact outline from colour edges (for a ball in sunshine or shade whose rim mirrors the ground, so that the rim and
+  // the ground have about the same colour and the colour-step outline above finds nothing clear). On N rays from the
+  // start, every peak of the colour change (brightness and the two colour differences) near the start's circle is a
+  // possible edge; the sphere's outline (a circle in the picture squeezed by cos θ toward its middle, θ from the camera:
+  // the same shape the measurement uses) through the most peaks is found by random samples and fitted by least squares.
+  // A cast shadow or a stone touching the ball adds peaks off that outline, and is left out. img = { w, h, ch: [R, G, B] },
+  // cam = { f, u0, v0 } in the same pixels (or null: no squeeze).
+  function edgeOutline(img, start, cam, o = {}) {
+    const { w, h, ch } = img, n = w * h, r0 = start.r, s = Math.max(0.6, r0 / 45);
+    const C = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+    for (let i = 0; i < n; i++) { const R = ch[0][i], G = ch[1][i], B = ch[2][i]; C[0][i] = 0.299 * R + 0.587 * G + 0.114 * B; C[1][i] = R - G; C[2][i] = (R + G) / 2 - B; }
+    const S = C.map(A => gauss(A, w, h, s)), Dd = { w, h };
+    const prof = (x, y, dx, dy) => { let v = 0; for (let k = 0; k < 3; k++) { const a = at(S[k], Dd, x + 0.5 * dx, y + 0.5 * dy), b = at(S[k], Dd, x - 0.5 * dx, y - 0.5 * dy); if (isNaN(a) || isNaN(b)) return NaN; const t = EW[k] * (a - b); v += t * t; } return Math.sqrt(v); };
+    const lumAt = (x, y) => at(S[0], Dd, x, y);
+    let cx = start.cx, cy = start.cy, u = [1, 0], k = 1;
+    if (cam && cam.f) { const dx = cx - cam.u0, dy = cy - cam.v0, dd = Math.hypot(dx, dy); if (dd > 1) u = [dx / dd, dy / dd]; k = Math.cos(Math.atan(dd / cam.f)); }
+    const v = [-u[1], u[0]], N = o.N || 180, lo = o.lo || 0.84, hi = o.hi || 1.16, rays = [];
+    const sq = (x, y) => { const rx = x - cx, ry = y - cy, a = rx * u[0] + ry * u[1], t = rx * v[0] + ry * v[1]; return [cx + a * k * u[0] + t * v[0], cy + a * k * u[1] + t * v[1]]; };
+    // the ground's brightness around the ball (for telling the side in its own shadow)
+    const ring = []; for (let j = 0; j < 72; j++) { const a = 2 * Math.PI * j / 72; for (const q of [1.5, 1.8]) { const L = lumAt(cx + Math.cos(a) * q * r0 / k, cy + Math.sin(a) * q * r0); if (!isNaN(L)) ring.push(L); } }
+    ring.sort((a, b) => a - b); const Lg = ring.length ? ring[ring.length >> 1] : 128;
+    for (let j = 0; j < N; j++) {
+      const ph = 2 * Math.PI * j / N, ex = Math.cos(ph) / k * u[0] + Math.sin(ph) * v[0], ey = Math.cos(ph) / k * u[1] + Math.sin(ph) * v[1], L = Math.hypot(ex, ey), dx = ex / L, dy = ey / L, R0 = r0 * L;
+      const t0 = 0.5 * R0, t1 = 1.5 * R0, st = 0.25, g = [];
+      for (let t = t0; t <= t1; t += st) g.push(prof(cx + dx * t, cy + dy * t, dx, dy));
+      if (g.some(isNaN)) { rays.push(null); continue; }
+      const srt = g.slice().sort((a, b) => a - b), noise = Math.max(0.6, srt[srt.length >> 1]), pk = [];
+      for (let q = 1; q < g.length - 1; q++) {
+        const t = t0 + q * st; if (t < lo * R0 || t > hi * R0) continue;
+        if (g[q] >= g[q - 1] && g[q] > g[q + 1] && g[q] >= 1.3 * noise) { const den = g[q - 1] - 2 * g[q] + g[q + 1], off = den < 0 ? 0.5 * (g[q - 1] - g[q + 1]) / den : 0, tt = t + off * st, X = cx + dx * tt, Y = cy + dy * tt, P = sq(X, Y); pk.push({ x: P[0], y: P[1], X, Y, v: g[q] / noise }); }
+      }
+      // outside in shadow: the ground just outside is much darker than the ground around the ball
+      const Lo = lumAt(cx + dx * 1.2 * R0, cy + dy * 1.2 * R0), shade = !isNaN(Lo) && Lo < 0.62 * Lg;
+      const sw = o.sun ? 1 - 0.75 * Math.max(0, Math.min(1, (-(dx * o.sun.x + dy * o.sun.y) - 0.15) / 0.5)) : 1;
+      pk.sort((a, b) => b.v - a.v); rays.push({ pk: pk.slice(0, 4), wt: Math.min(sw, shade ? 0.35 : 1) });
+    }
+    const use = rays.map((r, j) => r && r.pk.length ? j : -1).filter(j => j >= 0);
+    if (use.length < 0.3 * N) return null;
+    const tol = Math.max(0.5, (o.tol || 0.012) * r0);
+    const score = (c, tl) => { let sc = 0; const inl = []; for (const j of use) { let b = null, be = tl; for (const p of rays[j].pk) { const e = Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r); if (e < be) { be = e; b = p; } } if (b) { sc += rays[j].wt * Math.min(3, b.v) * (1 - 0.5 * be / tl); inl.push({ j, p: b }); } } return { sc, inl }; };
+    let seed = 777; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    let best = null;
+    for (let it = 0; it < (o.iters || 500); it++) {
+      const a = use[Math.floor(rnd() * use.length)], b = use[Math.floor(rnd() * use.length)], c = use[Math.floor(rnd() * use.length)];
+      const da = (p, q) => { const d = Math.abs(p - q) % N; return Math.min(d, N - d); };
+      if (da(a, b) < N / 8 || da(b, c) < N / 8 || da(a, c) < N / 8) continue;
+      const pick = j => { const P = rays[j].pk; return P[rnd() < 0.5 ? 0 : Math.floor(rnd() * P.length)]; };
+      const c3 = circle3(pick(a), pick(b), pick(c)); if (!c3) continue;
+      if (c3.r < lo * r0 || c3.r > hi * r0 || Math.hypot(c3.cx - cx, c3.cy - cy) > 0.3 * r0) continue;
+      const sc = score(c3, tol); if (!best || sc.sc > best.sc) best = { ...sc, c: c3 };
+    }
+    if (!best || best.inl.length < 0.25 * N) return null;
+    let c = best.c, inl = best.inl;
+    for (let rep = 0; rep < 3; rep++) {
+      const f = circleFit(inl.map(q => ({ x: q.p.x, y: q.p.y }))); if (!f) break;
+      const sc = score(f, tol); if (sc.inl.length < 0.85 * inl.length) break; c = f; inl = sc.inl;
+    }
+    const res = inl.map(q => Math.hypot(q.p.x - c.cx, q.p.y - c.cy) - c.r), rms = Math.sqrt(res.reduce((a, e) => a + e * e, 0) / res.length);
+    const bins = new Array(36).fill(0); inl.forEach(q => { bins[Math.floor(q.j * 36 / N) % 36] = 1; });
+    const rx = c.cx - cx, ry = c.cy - cy, aa = rx * u[0] + ry * u[1], tt = rx * v[0] + ry * v[1];
+    const CX = cx + aa / k * u[0] + tt * v[0], CY = cy + aa / k * u[1] + tt * v[1];
+    const sunFrac = inl.reduce((a, q) => a + rays[q.j].wt * Math.min(3, q.p.v), 0) / Math.max(1e-9, inl.reduce((a, q) => a + Math.min(3, q.p.v), 0));
+    return { cx: CX, cy: CY, r: c.r, a: c.r / k, b: c.r, phi: Math.atan2(u[1], u[0]), k, pts: inl.map(q => ({ x: q.p.X, y: q.p.Y })), inl: inl.length / N, cov: bins.reduce((a, b) => a + b, 0) / 36, rms, shade: rays.filter(r => r && r.wt < 1).length / N, sunFrac };
+  }
+  return { prep, texture, midTexture, coarse, coarseOutline, verify, localHough, inside, edgeRefine, findJack, jackAt, findBoules, bouleAt, outline, check, textured, colourOutline, circleFit, discScore, groundTexture, downOf, groundLines, groundFromLines, squareness, sphereFit, coneRing, silhouette, focalFromSpheres, coneFitPts, coneRansac, ellRad, edgePrep, circleVotes, rayCheck, findBoulesEdge, lookAround, edgeOutline, edgeVerdict };
 })();
 
 
@@ -2449,7 +2748,7 @@ const probe = document.createElement('span'); probe.style.display = 'none'; docu
 const col = n => { probe.style.color = `var(${n})`; return getComputedStyle(probe).color; };
 const f2 = x => (Math.round(x * 100) / 100).toFixed(2), f1 = x => (Math.round(x * 10) / 10).toFixed(1), f4 = x => (Math.abs(x) < 5e-5 ? 0 : x).toFixed(4);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const APP_V = '2.5.5';
+const APP_V = '2.6.0';
 const embedded = window.self !== window.top;
 const st = { work: null, P: null, w: 0, h: 0, jack: null, balls: [], sel: [], mode: 'all', tool: null, trials: [], demo: null, zoom: true, view: null, calib: false };
 let M = null, msg = '', tab = 'home', view = 'home';
@@ -2487,15 +2786,16 @@ function setImage(src, demo, restore) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   c.getContext('2d').drawImage(src, 0, 0, w, h);
   Object.assign(st, { work: c, w, h, jack: null, balls: [], sel: [], tool: st.calib ? 'calib' : null, view: null, trials: restore ? [] : st.trials, ground: null, tex: null, texKey: null, lines: null, lineKey: null, rgb: null, demo: demo ? { ...demo, sc: w / demo.w } : null, src: !restore && src.width > w * 1.05 ? src : null, tilt: src.tilt || (restore && restore.tilt) || (demo && demo.tilt) || null, frImg: src.fr || (restore && restore.frImg) || null, kind: src.kind || (restore && restore.kind) || (demo ? 'demo' : 'gallery'),
-    frSelf: (restore && restore.frSelf) || null, frSelfSd: (restore && restore.frSelfSd) || null, frFit: null, frCheck: null, camKey: src.camKey || (restore && restore.camKey) || null });
+    sun: null, frSelf: (restore && restore.frSelf) || null, frSelfSd: (restore && restore.frSelfSd) || null, frFit: null, frCheck: null, camKey: src.camKey || (restore && restore.camKey) || null });
   { const fc = st.camKey && (store.get('pq-fcam', {}) || {})[st.camKey]; st.frCam = fc && (fc.cal || (fc.w > 400 && fc.fr < 0.55)) ? fc.fr : null; st.frCamCal = !!(fc && fc.cal); st.frFix = null; }
   show('result'); $('busy').hidden = false; msg = ''; draw();
   setTimeout(() => {
+    const T0 = performance.now(); st.tm = [];
     st.P = PQ.prepare({ w, h, data: c.getContext('2d').getImageData(0, 0, w, h).data });
-    prepField(c);
+    prepField(c); st.tm.push(['prep', Math.round(performance.now() - T0)]);
     if (restore) { st.jack = restore.jack; st.balls = restore.balls; st.mode = restore.mode || 'all'; st.sel = restore.sel || []; fitView(); msg = ''; }
     else if (st.calib) { msg = 'แตะที่ลูกเปตองที่ใช้ปรับเทียบ'; }
-    else { st.jack = findJackAny(aimHint); aimHint = false; if (st.jack) findBalls(); else { st.tool = 'jack'; msg = 'หาลูกเป้าไม่เจอ แตะที่ลูกเป้า 1 ครั้ง'; } }
+    else { st.jack = findJackAny(aimHint); aimHint = false; st.tm.push(['jack', Math.round(performance.now() - T0)]); if (st.jack) findBalls(); else { st.tool = 'jack'; msg = 'หาลูกเป้าไม่เจอ แตะที่ลูกเป้า 1 ครั้ง'; } }
     $('busy').hidden = true; update();
   }, 30);
 }
@@ -2560,7 +2860,8 @@ function findJackAny(aim) {
     }).sort((a, b) => b.sc - a.sc);
     // the real jack has boules around it, each Db / Dj times its size and looking like steel (grey, with highlights):
     // for the best few candidates, look for those and count how much they look like boules
-    if (ranked.length > 1) {
+    // (only when the best two are close: a clear winner needs no boules around it to be believed, and the search is slow)
+    if (ranked.length > 1 && ranked[0].sc < 2.5 * ranked[1].sc) {
       const k = opt().Db / opt().Dj, rough = isRough();
       ranked.slice(0, 3).forEach(x => {
         let sup = 0;
@@ -2692,25 +2993,45 @@ function cropCh(src, sx, sy, size, q) {
   for (let i = 0; i < n; i++) { ch[0][i] = d[4 * i]; ch[1][i] = d[4 * i + 1]; ch[2][i] = d[4 * i + 2]; }
   return ch;
 }
-function exactOutline(c, rough) {
+function exactOutline(c, rough, edgeOnly) {
   if (!c) return null;
   try {
     const src = st.src || st.work, SW = src.width || src.videoWidth, k = SW / st.w, rf = c.r * k, q = Math.min(1, 140 / rf);
     const half = Math.ceil(rf * q * 2.15) + 6, size = 2 * half, sx = c.cx * k - half / q, sy = c.cy * k - half / q, ch = cropCh(src, sx, sy, size, q);
     // a ball under about 20 pixels in radius on the photo is too small for the exact outline (its windows would be a
     // pixel or two wide): the sphere fit is kept
-    if (rf * q < 20) return null;
+    if (rf * q < (edgeOnly ? 9 : 20)) return null;
+    if (edgeOnly) return edgeExact(c, ch, size, half, q, k, sx, sy, SW, src, true);
     const s = PQD.silhouette({ w: size, h: size, ch }, { cx: half, cy: half, r: rf * q });
-    if (!s) return null;
-    const R = rf * q;
-    const ok = s.n >= 0.3 * 256 && s.cov >= (rough ? 0.55 : 0.4) && s.rms <= Math.max(rough ? 0.7 : 0.9, (rough ? 0.01 : 0.015) * R) && Math.hypot(s.cx - half, s.cy - half) <= (rough ? 0.15 : 0.3) * R &&
+    const R = rf * q, W = v => v / q / k, X = x => (sx + x / q) / k, Y = y => (sy + y / q) / k;
+    const ok = s && s.n >= 0.3 * 256 && s.cov >= (rough ? 0.55 : 0.4) && s.rms <= Math.max(rough ? 0.7 : 0.9, (rough ? 0.01 : 0.015) * R) && Math.hypot(s.cx - half, s.cy - half) <= (rough ? 0.15 : 0.3) * R &&
       s.r >= (rough ? 0.88 : 0.78) * R && s.r <= (rough ? 1.12 : 1.3) * R && s.a / s.b < 1.6;
-    if (!ok) return null;
-    const W = v => v / q / k, X = x => (sx + x / q) / k, Y = y => (sy + y / q) / k;
+    if (!ok) return c.ec ? edgeExact(c, ch, size, half, q, k, sx, sy, SW, src) : null;   // the edge outline only for what the edge search confirmed
     const pts = s.pts.map(p => ({ x: X(p.x), y: Y(p.y) })), rays = s.rays ? s.rays.map(L => L.map(p => ({ x: X(p.x), y: Y(p.y) }))) : null;
     return { cx: X(s.cx), cy: Y(s.cy), r: W(Math.sqrt(s.a * s.b)), pts, rays, ell: { cx: X(s.cx), cy: Y(s.cy), a: W(s.a), b: W(s.b), phi: s.phi }, ellPts: pts,
       sil: { inl: s.inl, cov: s.cov, rms: s.rms / q, contrast: s.contrast, q: 0.45 + 0.5 * Math.min(1, s.cov / 0.7) * Math.max(0, 1 - s.rms / Math.max(1, 0.02 * R)) }, look: lookOf(ch, size, { cx: s.cx, cy: s.cy, rMin: s.b }) };
   } catch (e) { return null; }
+}
+// When the colour-step outline is not clear (a shiny ball whose rim mirrors the ground in sunshine, the side in its own
+// shadow), the outline from colour edges (PQD.edgeOutline), from the outline found so far and from the circle the edge
+// search found (c.ec); the one through the most edge points is kept.
+function edgeExact(c, ch, size, half, q, k, sx, sy, SW, src, loose) {
+  const SH = src.height || src.videoHeight, R = c.r * k * q;
+  const cam = st.demo ? null : { f: frNow() * Math.max(SW, SH) * q, u0: (SW / 2 - sx) * q, v0: (SH / 2 - sy) * q };
+  const starts = [{ cx: half, cy: half, r: R }];
+  if (c.ec && Math.hypot(c.ec.cx - c.cx, c.ec.cy - c.cy) * k * q > 0.04 * R) starts.push({ cx: (c.ec.cx * k - sx) * q, cy: (c.ec.cy * k - sy) * q, r: c.ec.r * k * q });
+  let best = null;
+  for (const s0 of starts) {
+    const e = PQD.edgeOutline({ w: size, h: size, ch }, s0, cam, { sun: st.sun });
+    // in sunshine (loose) the side towards the shadow counts less, so less of the outline is found there
+    if (!e || e.cov < (loose ? 0.5 : 0.6) || e.inl < (loose ? 0.28 : 0.32) || e.rms > Math.max(0.6, 0.015 * s0.r) || Math.hypot(e.cx - s0.cx, e.cy - s0.cy) > 0.3 * s0.r || e.r < 0.86 * s0.r || e.r > 1.16 * s0.r) continue;
+    const sc = e.inl * e.cov * (st.sun ? e.sunFrac : 1); if (!best || sc > best.sc) best = { ...e, sc };
+  }
+  if (!best) return null;
+  const W = v => v / q / k, X = x => (sx + x / q) / k, Y = y => (sy + y / q) / k, e = best;
+  const pts = e.pts.map(p => ({ x: X(p.x), y: Y(p.y) }));
+  return { cx: X(e.cx), cy: Y(e.cy), r: W(Math.sqrt(e.a * e.b)), pts, rays: null, ell: { cx: X(e.cx), cy: Y(e.cy), a: W(e.a), b: W(e.b), phi: e.phi }, ellPts: pts,
+    sil: { inl: e.inl, cov: e.cov, rms: e.rms / q, contrast: 0, q: 0.45 + 0.5 * Math.min(1, e.cov / 0.7) * Math.max(0, 1 - e.rms / Math.max(1, 0.02 * R)), via: 'edge' }, look: lookOf(ch, size, { cx: e.cx, cy: e.cy, rMin: e.b }) };
 }
 // an object with its exact outline when one is found (the ellipse is kept for drawing, its points for measuring)
 function withExact(c, rough) {
@@ -2734,7 +3055,8 @@ function lookOf(ch, size, r) {
   return { spread: p(L, 0.95) - p(L, 0.05), hilite: p(L, 0.995) - p(L, 0.5), L50: p(L, 0.5), sat: p(S, 0.5), hue: H.length ? p(H, 0.5) : null, tex: tex / nt / (p(L, 0.5) + 20) * 100 };
 }
 function findBalls() {
-  st.ground = null;
+  st.ground = null; const tm0 = n => st.tm && st.tm.push([n, Math.round(performance.now())]); tm0('fb0');
+  st.sun = st.demo ? null : sunOf([st.jack]);
   // photo from high up: the balls are small in the 1000 px copy, so search a sharper copy (up to the full working size)
   if (R() * st.dk < 24 && st.dk < 1) { prepField(st.work, Math.min(1, 24 / R())); }
   st.rough = isRough(R() * st.dk);
@@ -2749,22 +3071,145 @@ function findBalls() {
     let tilted = st.tilt && !lvl;
     if (!st.tilt && !st.demo) { const ln = linesTilt(); tilted = !!(ln && ln.use && ln.deg > 12); }
     // the usual size first; a ball found again at another size keeps the better of the two outlines
-    (lvl ? [1, 1.25, 0.85] : tilted ? [1, 1.4, 0.72] : [1, 1.4, 0.85]).forEach(k => PQ.findBoules(st.P, R() * k, st.jack).forEach(b => {
+    // (a level photo taken in the app: the usual size only, the edge search below finds balls a little bigger or smaller)
+    (lvl && !st.demo ? [1] : lvl ? [1, 1.25, 0.85] : tilted ? [1, 1.4, 0.72] : [1, 1.4, 0.85]).forEach(k => PQ.findBoules(st.P, R() * k, st.jack).forEach(b => {
       const o = raw.findIndex(o => Math.hypot(o.cx - b.cx, o.cy - b.cy) < 0.7 * Math.max(o.r, b.r));
       if (o < 0) raw.push(b); else if ((b.quality || 0) > (raw[o].quality || 0) + 0.08) raw[o] = b; }));
-    st.balls = raw.map(b => sphereRefine(refineFull({ cx: b.cx, cy: b.cy, r: b.r, pts: b.pts, team: null })));
+    tm0('core ' + raw.length);
+    // a quick check of each object before its exact outline is measured: on gravel the edge search above finds many
+    // stones and patches; one with no round edge of its own size at all is not worth the slow full-size outline
+    const camD = st.demo ? {} : { f: frNow() * Math.max(st.D.w, st.D.h), u0: st.D.w / 2, v0: st.D.h / 2, sun: st.sun };
+    const junk = b => { if (st.demo) return false; const v = PQD.edgeVerdict(st.D, toD(b), R() * st.dk, toD(st.jack), camD); return !!v.why && v.quality < 0.25; };
+    st.preDrop = 0;
+    const raw2 = raw.filter(b => { const j = junk(b); if (j) st.preDrop++; return !j; }); tm0('junk ' + raw2.length);
+    st.balls = raw2.map(b => sphereRefine(refineFull({ cx: b.cx, cy: b.cy, r: b.r, pts: b.pts, team: null }))); tm0('refine');
     // ground with some fine detail (sand, worn grass): also boules that only the field detector sees
     PQD.findBoules(st.D, R() * st.dk, toD(st.jack)).map(fromD).filter(b => !st.balls.some(o => Math.hypot(o.cx - b.cx, o.cy - b.cy) < 0.8 * (o.r + b.r)))
       .forEach(b => st.balls.push(withExact(refineTex({ ...b, team: null }))));
   }
-  outlinesAndFocal();
+  const tm = n => st.tm && st.tm.push([n, Math.round(performance.now())]);
+  tm('found'); edgeBalls(); tm('edge');
+  outlinesAndFocal(); tm('focal');
+  // the sun from the jack and the balls with a clear round edge (other objects found so far may be stones or shadows)
+  if (!st.demo) { st.sun = sunOf([st.jack, ...st.balls.filter(b => b.edge >= 0.6)]) || st.sun; st.balls = st.balls.map(sunOutline); st.jack = sunOutline(st.jack); } tm('sun');
   st.balls.sort((a, b) => Math.hypot(a.cx - st.jack.cx, a.cy - st.jack.cy) - Math.hypot(b.cx - st.jack.cx, b.cy - st.jack.cy));
   if (window.__pqDbg) window.__pqDbg(st, { lookWhy });
-  dropNonBoules();
+  dropNonBoules(); tm('drop');
+  // the balls kept that still have no exact outline of their own (found by texture only): their outline from colour
+  // edges, so that every ball is outlined the same way (the texture outline lies a little inside the edge, and balls of
+  // different apparent sizes would tilt the ground found from their sizes)
+  if (!st.demo) st.balls = st.balls.map(b => { if (b.sil || b.manual || b.tapped) return b; const e = exactOutline({ ...b, ec: b.ec || { cx: b.cx, cy: b.cy, r: b.r } }, st.rough); return e ? sunTrim({ ...b, cx: e.cx, cy: e.cy, r: e.r, pts: e.pts, rays: e.rays, cone: null, ell: e.ell, ellPts: e.ellPts, sil: e.sil, full: true, _olPts: null }, true) : b; });
+  tm('final');
   st.sel = [];
   if (st.demo) st.balls.forEach(b => { let k = 0, d = 1e9; st.demo.boules.forEach((t, i) => { const e = Math.hypot(t.px.x * st.demo.sc - b.cx, t.px.y * st.demo.sc - b.cy); if (e < d) { d = e; k = i; } }); b.truth = st.demo.boules[k].edge; });
   msg = `พบ ${st.balls.length} ลูก` + (st.dropped ? ` · ตัดวัตถุที่ขนาดหรือรูปร่างไม่ใช่ลูกเปตองออก ${st.dropped} ชิ้น` : '') + ' · แตะลูกที่ขาดเพื่อเพิ่ม';
   fitView();
+}
+// Boules found by their round edge at the size the jack gives (PQD.findBoulesEdge): in sunshine on sand or gravel a
+// scratched or engraved ball is not smooth enough for the texture search, and in the shade its colour is close to the
+// ground's; its round edge is still there. Balls already found are kept; new ones are added and outlined like the others.
+// The sun: a ball (and the jack) in sunshine casts a shadow on one side. Around each object the ground just outside it is
+// darker on that side; the direction in which it is darkest, added up over the jack and the balls, points away from the
+// sun. st.sun = { x, y } (a unit vector in the picture, towards the sun) and k (0 no clear shadow .. 1 strong, consistent).
+function ringDark(cx, cy, r) {
+  if (!st.rgb) st.rgb = st.work.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, st.w, st.h).data;
+  const d = st.rgb, Lat = (x, y) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= st.w || y >= st.h) return NaN; const i = 4 * (y * st.w + x); return 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; };
+  const med = A => { const B = A.filter(v => !isNaN(v)).sort((a, b) => a - b); return B.length ? B[B.length >> 1] : NaN; };
+  const g = []; for (let k = 0; k < 48; k++) { const a = 2 * Math.PI * k / 48; for (const q of [2.2, 2.6, 3]) g.push(Lat(cx + Math.cos(a) * q * r, cy + Math.sin(a) * q * r)); }
+  const Lg = med(g); if (!(Lg > 20)) return null;
+  const dark = [];
+  for (let k = 0; k < 36; k++) { const a = 2 * Math.PI * k / 36, v = []; for (let t = 1.1; t <= 1.5; t += 0.1) for (const da of [-0.06, 0, 0.06]) v.push(Lat(cx + Math.cos(a + da) * t * r, cy + Math.sin(a + da) * t * r)); const m = med(v); dark.push(isNaN(m) ? 0 : Math.max(0, Math.min(1, 1 - m / Lg))); }
+  return dark;
+}
+function sunOf(objs) {
+  const v = [];
+  for (const c of objs) {
+    if (!c) continue; const D = ringDark(c.cx, c.cy, c.r); if (!D) continue;
+    const mx = Math.max(...D); if (mx < 0.3) continue;    // no clear shadow next to this one (cloud, or in the shade)
+    let vx = 0, vy = 0, s = 0; D.forEach((q, k) => { const a = 2 * Math.PI * k / 36, w = Math.max(0, q - 0.15); vx += w * Math.cos(a); vy += w * Math.sin(a); s += w; });
+    if (s <= 0) continue; const L = Math.hypot(vx, vy); if (L / s < 0.35) continue;   // dark all round: not a shadow on one side
+    v.push({ x: -vx / L, y: -vy / L, w: c === st.jack ? 1.5 : 1 });   // the jack's shadow is never mistaken for the ball itself
+  }
+  if (!v.length) return null;
+  // the direction most of them agree on (within 45°); an object whose outline took in its shadow points the other way
+  let best = null;
+  for (const a of v) {
+    let sx = 0, sy = 0, w = 0; v.forEach(b => { if (a.x * b.x + a.y * b.y > 0.7) { sx += b.w * b.x; sy += b.w * b.y; w += b.w; } });
+    if (!best || w > best.w) best = { x: sx, y: sy, w };
+  }
+  const tot = v.reduce((a, b) => a + b.w, 0), L = Math.hypot(best.x, best.y);
+  return best.w >= 1.5 && best.w / tot >= 0.6 ? { x: best.x / L, y: best.y / L, k: best.w / tot, n: v.length } : null;
+}
+// In sunshine, the side of a ball facing its own shadow: its outline points there may lie on the shadow's far edge
+// instead of the ball (a dark ball next to its dark shadow). Those points are left out and the outline is fitted again
+// from the rest, twice (the middle moves towards the sun when the shadow had pulled it away). Only for balls whose own
+// shadow is seen on that side.
+function sunTrim(c, check) {
+  if (!st.sun || !c || c.manual || !c.pts || c.pts.length < 24) return c;
+  if (check) { const D = ringDark(c.cx, c.cy, c.r); if (!D) return c; let shade = 0, lit = 0; D.forEach((v, k) => { const a = 2 * Math.PI * k / 36, d = Math.cos(a) * st.sun.x + Math.sin(a) * st.sun.y; if (d < -0.5) shade = Math.max(shade, v); else if (d > 0.5) lit = Math.max(lit, v); }); if (shade < 0.3 || shade < lit + 0.15) return c; }
+  let cx = c.cx, cy = c.cy, r = c.r, keep = c.pts;
+  for (let it = 0; it < 3; it++) {
+    keep = c.pts.filter(p => (p.x - cx) * st.sun.x + (p.y - cy) * st.sun.y >= -0.3 * r);
+    if (keep.length < 0.45 * c.pts.length || keep.length < 16) return c;
+    const f = PQD.circleFit(keep); if (!f || Math.abs(f.r - c.r) > 0.18 * c.r) return c;
+    cx = f.cx; cy = f.cy; r = f.r;
+  }
+  return { ...c, pts: keep, cx, cy, sunTrim: true, _olPts: null, ell: { cx, cy, a: r, b: r, phi: 0 }, ellPts: null };
+}
+// In sunshine every outline is found again from colour edges, with the side towards the shadow counting less (the
+// colour-step outline and the sphere fit can take in a shadow that touches a dark ball or the jack's dark side); then the
+// points on that side are left out (sunTrim).
+function sunOutline(c) {
+  if (!st.sun || !c || c.manual) return c;
+  const e = exactOutline(c, st.rough, true);
+  if (!e) return c.sphere && !c.sil ? c : sunTrim(c, true);
+  // this object's own shadow must be seen on the side away from the sun (not a dark patch of ground by chance)
+  const D = ringDark(e.cx, e.cy, e.r); if (!D) return c;
+  let shade = 0, lit = 0; D.forEach((v, k) => { const a = 2 * Math.PI * k / 36, d = Math.cos(a) * st.sun.x + Math.sin(a) * st.sun.y; if (d < -0.5) shade = Math.max(shade, v); else if (d > 0.5) lit = Math.max(lit, v); });
+  if (shade < 0.3 || shade < lit + 0.15) return c;
+  // a colour-step outline that agrees with the sun-side edges is kept as it is (it is the more exact of the two)
+  if (c.sil && !c.sil.via) {
+    const shift = ((c.cx - e.cx) * st.sun.x + (c.cy - e.cy) * st.sun.y) / c.r, dr = (c.r - e.r) / c.r;
+    if (shift > -0.04 && Math.abs(dr) < 0.05) return c;
+  }
+  return sunTrim({ ...c, cx: e.cx, cy: e.cy, r: e.r, pts: e.pts, rays: null, cone: null, ell: e.ell, ellPts: e.ellPts, sil: c.sil || e.sil, sunEdge: e.sil.q, _olPts: null });
+}
+function edgeBalls() {
+  try {
+    const lvl = st.tilt && Math.hypot(st.tilt.b, st.tilt.g) < 6, Rd = R() * st.dk, W = st.D.w, H = st.D.h;
+    if (!st.demo) st.sun = sunOf([st.jack, ...st.balls.filter(b => b.edge >= 0.6)]) || st.sun;
+    const cam = st.demo ? {} : { f: frNow() * Math.max(W, H), u0: W / 2, v0: H / 2, sun: st.sun };
+    // a level photo: every ball is close to the size the jack gives; a photo that may be tilted: also smaller (far) and
+    // larger (near) balls, each size range searched on its own so that the check stays as strict as for a level photo
+    const found = [];
+    let tilted = !lvl && st.tilt && Math.hypot(st.tilt.b, st.tilt.g) >= 6;
+    if (!st.tilt && !st.demo) { const ln = linesTilt(); tilted = !!(ln && ln.use && ln.deg > 12); }
+    for (const k of tilted ? [1, 0.74, 1.32] : [1]) for (const b of PQD.findBoulesEdge(st.D, Rd * k, toD(st.jack), { kLo: 0.82, kHi: 1.2, ...cam }))
+      if (!found.some(f => Math.hypot(f.cx - b.cx, f.cy - b.cy) < 0.8 * (f.r + b.r))) found.push(b);
+    st.edgeLog = found.map(b => ({ x: Math.round(b.cx / st.dk), y: Math.round(b.cy / st.dk), r: +(b.r / st.dk).toFixed(1), q: +b.quality.toFixed(2) }));
+    for (const b of found) {
+      const c = fromD(b);
+      const ec = { cx: c.cx, cy: c.cy, r: c.r };
+      const near = st.balls.map((o, i) => i).filter(i => Math.hypot(st.balls[i].cx - c.cx, st.balls[i].cy - c.cy) < 0.8 * (st.balls[i].r + c.r));
+      // the same ball already found (close in place and size): keep its outline, or find it again from this circle too
+      const si = near.find(i => Math.hypot(st.balls[i].cx - c.cx, st.balls[i].cy - c.cy) < 0.2 * c.r && Math.abs(st.balls[i].r - c.r) < 0.15 * c.r);
+      if (si !== undefined) {
+        const same = st.balls[si]; same.edge = b.quality; same.ec = ec;
+        if (!same.sil) { const e = withExact(same, st.rough); if (e.sil) st.balls[si] = e; }
+        continue;
+      }
+      // something overlapping it but off in place or size (the ball together with its shadow, a shadow alone): a clear
+      // round edge of the right size wins over it, unless the user placed it
+      if (near.some(i => st.balls[i].manual || st.balls[i].tapped)) continue;
+      if (near.length && b.quality < 0.6) continue;
+      const start = { cx: c.cx, cy: c.cy, r: c.r, pts: c.pts, team: null, edge: b.quality, ec };
+      const nb = st.rough ? withExact(refineTex(start), true) : sphereRefine(refineFull(start));
+      st.balls = st.balls.filter((_, i) => !near.includes(i)); st.balls.push(nb);
+    }
+    // every other object found (by the texture or the older edge search) gets the same checks: one with no round edge of
+    // a boule's size at all (a patch of gravel, a shadow) is marked, and dropped later unless the user placed it
+    for (const b of st.balls) if (!b.edge && !b.metal && !b.manual && !b.tapped) b.edgeV = PQD.edgeVerdict(st.D, toD(b), Rd, toD(st.jack), cam);
+  } catch (e) { console.warn('edgeBalls', e); }
 }
 // A boule is 6.4-8.0 cm across (worn ones a little less). Every object found in the picture is sized in centimetres from
 // the camera model: once with the camera height from the other balls and once with the height from the jack alone. An
@@ -2797,12 +3242,12 @@ function dropNonBoules() {
   // on smooth ground a real boule almost always gives a clear exact outline (PQD.silhouette); when two or more objects
   // have one, an object without one whose outline is also much less clean than theirs is not a boule (a mark, a stain)
   const sq = st.balls.filter(b => b.sil && b.sphere).map(b => b.sphere.q).sort((a, b) => a - b), sqMed = !st.rough && sq.length >= 2 ? sq[sq.length >> 1] : 0;
-  const why0 = b => b.manual || b.tapped ? '' : lookWhy(b) || (qMed && b.sphere && b.sphere.q < 0.5 * qMed ? 'outline' : '') ||
+  const why0 = b => b.manual || b.tapped ? '' : lookWhy(b) || (b.edgeV && b.edgeV.why && b.edgeV.quality < 0.35 ? 'no round edge (' + b.edgeV.why + ')' : '') || (qMed && b.sphere && b.sphere.q < 0.5 * qMed ? 'outline' : '') ||
     (sqMed && !b.sil && !b.metal && (!b.sphere || b.sphere.q < 0.75 * sqMed) ? 'no clear outline' : '');
   const w0 = st.balls.map(why0);
   // two boules cannot overlap: of two outlines whose middles are much closer than their radii add up to (a ball and its
   // own shadow found as a second object, the same ball found twice), the less clean one goes
-  const qual = b => (b.manual || b.tapped ? 10 : 0) + (b.cone ? 2 : 0) + (b.sil ? 1 : 0) + (b.sphere ? b.sphere.q : 0);
+  const qual = b => (b.manual || b.tapped ? 10 : 0) + (b.cone ? 2 : 0) + (b.sil ? 1 : 0) + (b.edge >= 0.6 ? 2 : 0) + (b.sphere ? b.sphere.q : 0);
   st.balls.forEach((b, i) => { if (w0[i]) return; st.balls.forEach((o, j) => { if (j === i || w0[j] || w0[i]) return;
     if (Math.hypot(b.cx - o.cx, b.cy - o.cy) < 0.75 * (b.r + o.r) && (qual(b) < qual(o) || (qual(b) === qual(o) && i > j))) w0[i] = 'overlaps another'; }); });
   if (w0.some(w => !w)) { st.balls.forEach((b, i) => { if (w0[i]) log(b, w0[i]); }); dropped += w0.filter(Boolean).length; st.balls = st.balls.filter((_, i) => !w0[i]); }
@@ -2811,11 +3256,18 @@ function dropNonBoules() {
     const bad = new Map();
     m.balls.forEach((b, i) => {
       const sb = st.balls[i]; if (sb.manual || sb.tapped) return;
-      if (sb.metal && m.tiltSrc !== 'sensor') return;   // without the sensor the sizes are less sure: keep balls the field detector checked
+      if ((sb.metal || sb.edge >= 0.5) && m.tiltSrc !== 'sensor') return;   // without the sensor the sizes are less sure: keep balls the field detector or the edge search checked
       const out = D => !(D >= D_MIN && D <= D_MAX);
       if (out(2 * (b.rSeen || b.r)) && out(b.dJack)) bad.set(i, 'size ' + (2 * (b.rSeen || b.r)).toFixed(1) + ' cm');   // the size seen in the picture, before a checked ball is given the set size
       else if (b.round > ROUND_MAX) bad.set(i, 'not round');
     });
+    // a photo taken level (the sensor says so): every boule is at the same distance from the camera, so all look the
+    // same size; one clearly bigger or smaller than the others (a shadow with a ball, a stone) is not a boule
+    if (m.tiltSrc === 'sensor' && m.balls.length >= 3) {
+      const ds = m.balls.map((b, i) => ({ i, D: 2 * (b.rSeen || b.r), sure: st.balls[i].edge >= 0.6 || st.balls[i].manual || st.balls[i].tapped })).filter(x => x.D > 0);
+      const ref = ds.filter(x => x.sure).map(x => x.D).sort((a, b) => a - b);
+      if (ref.length >= 2) { const med = ref[ref.length >> 1]; ds.forEach(x => { const sb = st.balls[x.i]; if (!sb.manual && !sb.tapped && !bad.has(x.i) && Math.abs(x.D - med) > 0.1 * med) bad.set(x.i, 'size ' + x.D.toFixed(1) + ' cm, others ' + med.toFixed(1)); }); }
+    }
     if (!bad.size || bad.size === st.balls.filter(b => !b.manual && !b.tapped).length) break;   // never drop every ball
     bad.forEach((w, i) => log(st.balls[i], w));
     dropped += bad.size; st.balls = st.balls.filter((_, i) => !bad.has(i)); st.balls.forEach(b => { b.outlier = false; });
@@ -2831,7 +3283,7 @@ function selfFocal() {
   const kf = ((st.src || st.work).width || st.w) / st.w;
   const objs = [st.jack, ...st.balls].filter(b => b && b.sil && b.pts && b.pts.length >= 40 && b.sil.cov >= 0.4 && (b.cone || b.ellPts === b.pts) && (b === st.jack || lookOk(b)));
   if (objs.length < 3) return;
-  const F = PQD.focalFromSpheres(objs.map(b => ({ pts: b.pts, cx: b.cx, cy: b.cy, r: b.r, b: b.ell.b, rms: b.cone ? b.cone.rms : b.sil.rms / kf })), st.w, st.h);
+  const F = PQD.focalFromSpheres(objs.map(b => ({ pts: b.pts, cx: b.cx, cy: b.cy, r: b.r, b: b.ell ? b.ell.b : b.r, rms: b.cone ? b.cone.rms : b.sil.rms / kf })), st.w, st.h);
   st.frFit = F; if (!F || F.edge || !(F.sd < 0.05)) return;
   // How sure: the spread of the balls' own answers, not the spread from all points together (the points along one outline
   // are not independent, and a shadow or the light bends some outlines the same way). Tests against a tape measure
