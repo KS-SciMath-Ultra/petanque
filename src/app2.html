@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#eef2f6,#08131f);--card:light-dark(#ffffff,#10202f);--ink:light-dark(#0d1b2a,#e6eef7);--sub:light-dark(#5a6b7e,#8fa3b8);--sep:light-dark(#dbe3ec,#1f3448);--fill:light-dark(#e6edf4,#172b3f);--nav:light-dark(#0b2545,#0b1d31);--acc:#0d9488;--chip:light-dark(#0b2545,#0d9488);--acc2:light-dark(#0f766e,#2dd4bf);--ta:light-dark(#1d64d8,#6ea8ff);--tb:light-dark(#d9452f,#ff8a73);--ok:light-dark(#15803d,#6fd08c);--warn:light-dark(#b45309,#f0a64e);--disp:"TH Sarabun New",system-ui,sans-serif;--body:"TH Sarabun New",system-ui,sans-serif;--serif:var(--disp)}
+:root{color-scheme:light dark;--bg:light-dark(#eef2f6,#08131f);--card:light-dark(#ffffff,#10202f);--ink:light-dark(#0d1b2a,#e6eef7);--sub:light-dark(#5a6b7e,#8fa3b8);--sep:light-dark(#dbe3ec,#1f3448);--fill:light-dark(#e6edf4,#172b3f);--nav:light-dark(#0b2545,#0b1d31);--acc:#0d9488;--chip:light-dark(#0b2545,#0d9488);--acc2:light-dark(#0f766e,#2dd4bf);--ta:light-dark(#1d64d8,#6ea8ff);--tb:light-dark(#d9452f,#ff8a73);--ok:light-dark(#15803d,#6fd08c);--warn:light-dark(#b45309,#f0a64e);--disp:"Prompt",system-ui,sans-serif;--body:"Prompt",system-ui,sans-serif;--serif:var(--disp)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
@@ -311,7 +311,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
     </div>
     <div class="cap"></div>
     <div class="group plain"><button class="row" id="clearHist"><span class="t" style="color:var(--tb)">ล้างประวัติทั้งหมด</span></button></div>
-    <p class="foot">Petanque Lens เวอร์ชัน 2.5.1</p>
+    <p class="foot">Petanque Lens เวอร์ชัน 2.5.2</p>
   </section>
 </div>
 
@@ -997,7 +997,7 @@ function draw() {
   const ring = (c, color, lw, dash) => { ctx.beginPath(); const O = trueOutline(c);
     if (O && O.length > 8) { O.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); } else ctx.arc(c.cx, c.cy, c.r, 0, 7); ctx.lineWidth = lw * u; ctx.strokeStyle = color; ctx.setLineDash(dash ? [5 * u, 4 * u] : []); ctx.stroke(); ctx.setLineDash([]); };
   const badge = (x, y, txt, bg) => {
-    ctx.font = `700 ${12.5 * u}px "TH Sarabun New", system-ui, sans-serif`;
+    ctx.font = `600 ${12.5 * u}px "Prompt", system-ui, sans-serif`;
     const tw = ctx.measureText(txt).width, ww = Math.max(tw + 10 * u, 18 * u);
     ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(x - ww / 2, y - 9 * u, ww, 18 * u, 9 * u); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y + 0.5 * u); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
@@ -1037,7 +1037,7 @@ function draw() {
   };
   const rankNum = (c, n) => {
     const fs = Math.max(13 * u, c.r * 0.95);
-    ctx.font = `700 ${fs}px "TH Sarabun New", system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `600 ${fs}px "Prompt", system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineWidth = fs * 0.12; ctx.strokeStyle = '#0b3b37'; ctx.strokeText(String(n), c.cx, c.cy + fs * 0.04);
     ctx.fillStyle = '#ffffff'; ctx.fillText(String(n), c.cx, c.cy + fs * 0.04);
     ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
