@@ -304,14 +304,13 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
     <p class="foot">ถ้าสองลูกห่างกันน้อยกว่าค่านี้ แอปจะไม่ตัดสินและให้ถ่ายซ้ำ ควรใช้ค่าความคลาดเคลื่อนที่ได้จากการทดลอง</p>
     <div class="cap">กล้อง</div>
     <div class="group plain">
-      <label class="row"><span class="t">ถ่ายเองเมื่อเอียงไม่เกิน<small>องศา ยิ่งน้อยยิ่งต้องถือนิ่งนาน</small></span><input type="number" id="okDeg" value="0.1" step="0.01" min="0.01" max="5" inputmode="decimal"><span class="unit">°</span></label>
       <label class="row"><span class="t">ค่าโฟกัส f ÷ ด้านยาวภาพ</span><input type="number" id="fr" value="0.72" step="0.01" min="0.3" max="2" inputmode="decimal"><span class="unit"></span></label>
       <label class="row"><span class="t">แก้ความเอียงของภาพจากคลังภาพ<small>ประมาณมุมเอียงจากขนาดลูกในภาพ (ภาพที่ถ่ายในแอปใช้ค่าจากเซนเซอร์เสมอ)</small></span><input type="checkbox" id="autoTilt" checked class="tog"></label>
       <label class="row"><span class="t" style="color:var(--acc)">ปรับเทียบกล้อง<small>ถ่ายลูกเปตอง 1 ลูกจากความสูง 100 cm แล้วแตะที่ลูก</small></span><svg class="i chev"><use href="#i-next"/></svg><input type="file" id="calibFile" accept="image/*" capture="environment"></label>
     </div>
     <div class="cap"></div>
     <div class="group plain"><button class="row" id="clearHist"><span class="t" style="color:var(--tb)">ล้างประวัติทั้งหมด</span></button></div>
-    <p class="foot">Petanque Lens เวอร์ชัน 2.5.3</p>
+    <p class="foot" id="verFoot">Petanque Lens</p>
   </section>
 </div>
 
@@ -360,7 +359,8 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
 #camera .ctrl label,#camera .ctrl .auto{width:56px;height:56px;display:grid;place-items:center;border-radius:14px;background:#ffffff1f;color:#fff;font-size:12px;text-align:center;line-height:1.2;cursor:pointer}
 #camera .ctrl label small{display:block;font-size:11px;margin-top:2px;opacity:.85}
 #camera .auto[aria-pressed=true]{background:#8bc34a;color:#000;font-weight:600}
-#camera .ctrl .lens[hidden]{display:none}#camera .ctrl .lens b{font-size:15px}
+#camera .ctrl .lens[hidden]{display:none}
+.updBar{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 8px);z-index:99;background:var(--acc);color:#fff;border-radius:12px;padding:12px;font:500 15px var(--body);box-shadow:0 4px 16px rgba(0,0,0,.25)}#camera .ctrl .lens b{font-size:15px}
 #camera .top .zero{width:auto;padding:0 14px;border-radius:22px;font-size:14px;gap:6px;display:flex;align-items:center}
 #edSheet{position:fixed;inset:0;background:#000a;z-index:40;display:grid;place-items:center;padding:16px}
 #edSheet[hidden]{display:none}
@@ -419,14 +419,13 @@ const probe = document.createElement('span'); probe.style.display = 'none'; docu
 const col = n => { probe.style.color = `var(${n})`; return getComputedStyle(probe).color; };
 const f2 = x => (Math.round(x * 100) / 100).toFixed(2), f1 = x => (Math.round(x * 10) / 10).toFixed(1), f4 = x => (Math.abs(x) < 5e-5 ? 0 : x).toFixed(4);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const APP_V = '2.5.4';
 const embedded = window.self !== window.top;
 const st = { work: null, P: null, w: 0, h: 0, jack: null, balls: [], sel: [], mode: 'all', tool: null, trials: [], demo: null, zoom: true, view: null, calib: false };
 let M = null, msg = '', tab = 'home', view = 'home';
 const store = { get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
-// the level for the photo was 0.01 degree in 2.5.1-2.5.2; now 0.1 degree unless changed by hand since
-if (store.get('pq-okDeg', null) == '0.01' && !store.get('pq-okDeg2', null)) store.set('pq-okDeg', '0.1');
-store.set('pq-okDeg2', '1');
-['Db', 'Dj', 'tol', 'fr', 'okDeg'].forEach(id => { const v = store.get('pq-' + id, null); if (v !== null) $(id).value = v; }); ['Cb', 'Cj'].forEach(id => { const v = store.get('pq-' + id, null); if (v) $(id).value = v; });
+try { localStorage.removeItem('pq-okDeg'); localStorage.removeItem('pq-okDeg2'); } catch (e) {}
+['Db', 'Dj', 'tol', 'fr'].forEach(id => { const v = store.get('pq-' + id, null); if (v !== null) $(id).value = v; }); ['Cb', 'Cj'].forEach(id => { const v = store.get('pq-' + id, null); if (v) $(id).value = v; });
 $('autoTilt').checked = store.get('pq-autoTilt', true);
 $('toCentre').checked = store.get('pq-toCentre', true);
 // calK: the factor from a check against a tape measure (1 = not checked). All lengths scale with the ball size the
@@ -1323,7 +1322,6 @@ $('goCalc').onclick = () => { show('calc'); $('calc').innerHTML = calcHTML(); };
 $('backRes').onclick = () => { show('result'); update(); };
 const unfreeze = () => { st.ground = null; st.balls.forEach(b => { b.fix = null; }); };
 ['Db', 'Dj', 'tol', 'fr'].forEach(id => $(id).addEventListener('input', () => { store.set('pq-' + id, $(id).value); if (id !== 'tol') unfreeze(); if (st.jack) update(); }));
-$('okDeg').addEventListener('input', () => store.set('pq-okDeg', $('okDeg').value));
 // circumference measured with a tape or a string around the middle of the ball: diameter = circumference / π (a tape reads
 // the circumference to about 1 mm, so the diameter to about 0.3 mm, without a vernier)
 [['Cb', 'Db'], ['Cj', 'Dj']].forEach(([c, d]) => $(c).addEventListener('change', () => { const C = +$(c).value; if (!(C > 0)) return; store.set('pq-' + c, C); $(d).value = (C / Math.PI).toFixed(2); $(d).dispatchEvent(new Event('input')); }));
@@ -1408,7 +1406,6 @@ async function startShoot() {
   catch (e) { removeEventListener('deviceorientation', onOri); removeEventListener('devicemotion', onMot); $('shootFile').click(); return; }
   $('camera').hidden = false; $('zeroSheet').hidden = true; document.body.style.overflow = 'hidden';
   const v = $('video'); v.srcObject = stream; await v.play().catch(() => {});
-  OKDEG = Math.max(0.01, Math.min(5, +$('okDeg').value || 0.1));
   levelSince = 0; hold = null; bub = null; tS = null; camStart = performance.now(); loop();
 }
 // Phones with several cameras on the back: the browser may open the ultra-wide one (0.5×). Its picture shows the balls
@@ -1511,12 +1508,12 @@ const scrAngle = () => (screen.orientation && typeof screen.orientation.angle ==
 // swinging towards level comes from a moment when the phone was still tilted (the picture on screen lags the sensor)
 // The tilt is measured by the sensor and corrected in the calculation, so the phone only needs to be roughly level:
 // it locks as soon as it is within OKDEG of level and steady for HOLD, then vibrates and takes the photo by itself.
-// The lock waits for the phone to be within OKDEG of level: 0.1 degree unless changed in the settings (the tilt is still
+// The lock waits for the phone to be within OKDEG = 0.1 degree of level (the tilt is still
 // measured and corrected in the calculation, but the closer to level, the less that correction matters). The sensor's
 // reading is smoothed (about 0.3 s) so that its noise does not hide a level phone; the tilt is shown in degrees while
 // aiming, to two decimals near level, and the disc moves on a logarithmic scale so that a hundredth of a degree still
 // shows as a visible step.
-let OKDEG = 0.1; const STILL = 10, WARM = 500, HOLD = 500;   // degrees, degrees per second, ms, ms
+const OKDEG = 0.1, STILL = 10, WARM = 500, HOLD = 500;   // degrees, degrees per second, ms, ms
 let hold = null, bub = null, tS = null;
 // colour of the tilt disc: red when far from level, through orange and yellow-green, to green when level
 const discCol = a => { const x = Math.max(0, Math.min(1, (a - OKDEG) / (4 - OKDEG))), h = a < OKDEG ? 120 : 95 * (1 - Math.pow(x, 0.5)), sat = h > 45 && h < 100 ? 62 : 80; return { h, sat }; };
@@ -1604,6 +1601,27 @@ $('demoSand').onclick = () => demo('sand'); $('demoRed').onclick = () => demo('r
 
 new ResizeObserver(() => draw()).observe(document.querySelector('.stage'));
 try { if (!embedded && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
+// A newer version on the website: the page in use may be an older copy (the browser keeps pages for a few minutes, and the
+// offline copy may be older still). On opening, the app asks the website for its version number, bypassing every copy;
+// if it is newer, the offline copies are dropped and the page is loaded again once. If that still gives the old page,
+// a bar offers to update.
+$('verFoot').textContent = 'Petanque Lens เวอร์ชัน ' + APP_V;
+async function freshReload() {
+  try { if ('caches' in self) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } } catch (e) {}
+  try { const r = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (r) await r.update(); } catch (e) {}
+  location.replace(location.pathname + '?v=' + Date.now());
+}
+(async () => {
+  if (location.protocol !== 'https:') return;
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return;
+    const v = (await r.json()).v; if (!v || v === APP_V) { try { sessionStorage.removeItem('pq-reloaded'); } catch (e) {} return; }
+    const newer = v.split('.').map(Number).reduce((c, x, i) => c || Math.sign(x - (+APP_V.split('.')[i] || 0)), 0) > 0; if (!newer) return;
+    let tried = false; try { tried = sessionStorage.getItem('pq-reloaded') === v; sessionStorage.setItem('pq-reloaded', v); } catch (e) {}
+    if (!tried) return freshReload();
+    const bar = document.createElement('button'); bar.className = 'updBar'; bar.textContent = `มีเวอร์ชันใหม่ ${v} · แตะเพื่ออัปเดต`; bar.onclick = freshReload; document.body.appendChild(bar);
+  } catch (e) {}
+})();
 window.__pq = { st, demo, show, get ed() { return ed; }, edOutline, edCentre, refineTex, opt: () => opt(), calK: () => calK() };
 show('home');
 }
