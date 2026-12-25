@@ -1173,17 +1173,24 @@ const PQD = (() => {
     // only balls well away from the middle carry information about f
     const lever = use.reduce((s, b) => s + (Math.hypot(b.cx - u0, b.cy - v0) / L) ** 2, 0);
     if (lever < 0.02) return null;
-    const cost = fr => use.reduce((s, b) => s + coneFitPts(b.pts, fr * L, u0, v0, b).cost * (b.wt || 1), 0);
+    // per object too: the f each outline alone prefers. Outlines that agree on f make a trustworthy answer; outlines
+    // that disagree (a shadow or the light bending one of them) do not, however small the spread found from all together.
+    const per = use.map(() => ({ c: Infinity, fr: 0 }));
+    const cost = fr => use.reduce((s, b, i) => { const c = coneFitPts(b.pts, fr * L, u0, v0, b).cost; if (c < per[i].c) per[i] = { c, fr }; return s + c * (b.wt || 1); }, 0);
     const grid = []; for (let fr = o.lo || 0.3; fr <= (o.hi || 1.4) + 1e-9; fr *= 1.06) grid.push([fr, cost(fr)]);
+    // spread of the objects' own answers (log f), from those well away from the middle of the picture
+    const far = use.map((b, i) => ({ fr: per[i].fr, lev: Math.hypot(b.cx - u0, b.cy - v0) / L })).filter(x => x.lev > 0.12 && x.fr > (o.lo || 0.3) * 1.01 && x.fr < (o.hi || 1.4) * 0.99);
+    const lg = far.map(x => Math.log(x.fr)), lm = lg.reduce((a, v) => a + v, 0) / Math.max(1, lg.length);
+    const spread = lg.length >= 2 ? Math.sqrt(lg.reduce((a, v) => a + (v - lm) ** 2, 0) / (lg.length - 1)) : Infinity;
     let k = 0; grid.forEach((g, i) => { if (g[1] < grid[k][1]) k = i; });
-    if (k === 0 || k === grid.length - 1) return { fr: grid[k][0], sd: Infinity, edge: true, grid };
+    if (k === 0 || k === grid.length - 1) return { fr: grid[k][0], sd: Infinity, edge: true, grid, per: per.map(x => x.fr), spread };
     // parabola through the three values around the least cost (in log f)
     const [x0, y0] = [Math.log(grid[k - 1][0]), grid[k - 1][1]], [x1, y1] = [Math.log(grid[k][0]), grid[k][1]], [x2, y2] = [Math.log(grid[k + 1][0]), grid[k + 1][1]];
     const h = x1 - x0, A = (y0 - 2 * y1 + y2) / (2 * h * h), Bc = (y2 - y0) / (2 * h), xm = A > 0 ? x1 - Bc / (2 * A) : x1, fr = Math.exp(xm);
     const n = use.reduce((s, b) => s + b.pts.length, 0), cmin = cost(fr), s2 = cmin / Math.max(1, n - 3 * use.length - 1);
     // χ² rises by 1 at one standard deviation: A (Δ ln f)² = s2
     const sd = A > 0 ? Math.sqrt(s2 / A) : Infinity;
-    return { fr, sd, n, s2, grid };
+    return { fr, sd, n, s2, grid, per: per.map(x => x.fr), spread, nFar: far.length };
   }
   return { prep, texture, midTexture, coarse, coarseOutline, verify, localHough, inside, edgeRefine, findJack, jackAt, findBoules, bouleAt, outline, check, textured, colourOutline, circleFit, discScore, groundTexture, downOf, groundLines, groundFromLines, squareness, sphereFit, coneRing, silhouette, focalFromSpheres, coneFitPts, coneRansac, ellRad };
 })();
