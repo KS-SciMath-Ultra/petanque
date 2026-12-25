@@ -304,13 +304,14 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events
     <p class="foot">ถ้าสองลูกห่างกันน้อยกว่าค่านี้ แอปจะไม่ตัดสินและให้ถ่ายซ้ำ ควรใช้ค่าความคลาดเคลื่อนที่ได้จากการทดลอง</p>
     <div class="cap">กล้อง</div>
     <div class="group plain">
+      <label class="row"><span class="t">ถ่ายเองเมื่อเอียงไม่เกิน<small>องศา ยิ่งน้อยยิ่งต้องถือนิ่งนาน</small></span><input type="number" id="okDeg" value="0.01" step="0.01" min="0.01" max="5" inputmode="decimal"><span class="unit">°</span></label>
       <label class="row"><span class="t">ค่าโฟกัส f ÷ ด้านยาวภาพ</span><input type="number" id="fr" value="0.72" step="0.01" min="0.3" max="2" inputmode="decimal"><span class="unit"></span></label>
       <label class="row"><span class="t">แก้ความเอียงของภาพจากคลังภาพ<small>ประมาณมุมเอียงจากขนาดลูกในภาพ (ภาพที่ถ่ายในแอปใช้ค่าจากเซนเซอร์เสมอ)</small></span><input type="checkbox" id="autoTilt" checked class="tog"></label>
       <label class="row"><span class="t" style="color:var(--acc)">ปรับเทียบกล้อง<small>ถ่ายลูกเปตอง 1 ลูกจากความสูง 100 cm แล้วแตะที่ลูก</small></span><svg class="i chev"><use href="#i-next"/></svg><input type="file" id="calibFile" accept="image/*" capture="environment"></label>
     </div>
     <div class="cap"></div>
     <div class="group plain"><button class="row" id="clearHist"><span class="t" style="color:var(--tb)">ล้างประวัติทั้งหมด</span></button></div>
-    <p class="foot">Petanque Lens เวอร์ชัน 2.5</p>
+    <p class="foot">Petanque Lens เวอร์ชัน 2.5.1</p>
   </section>
 </div>
 
@@ -2445,7 +2446,7 @@ const embedded = window.self !== window.top;
 const st = { work: null, P: null, w: 0, h: 0, jack: null, balls: [], sel: [], mode: 'all', tool: null, trials: [], demo: null, zoom: true, view: null, calib: false };
 let M = null, msg = '', tab = 'home', view = 'home';
 const store = { get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
-['Db', 'Dj', 'tol', 'fr'].forEach(id => { const v = store.get('pq-' + id, null); if (v !== null) $(id).value = v; }); ['Cb', 'Cj'].forEach(id => { const v = store.get('pq-' + id, null); if (v) $(id).value = v; });
+['Db', 'Dj', 'tol', 'fr', 'okDeg'].forEach(id => { const v = store.get('pq-' + id, null); if (v !== null) $(id).value = v; }); ['Cb', 'Cj'].forEach(id => { const v = store.get('pq-' + id, null); if (v) $(id).value = v; });
 $('autoTilt').checked = store.get('pq-autoTilt', true);
 $('toCentre').checked = store.get('pq-toCentre', true);
 // calK: the factor from a check against a tape measure (1 = not checked). All lengths scale with the ball size the
@@ -3342,6 +3343,7 @@ $('goCalc').onclick = () => { show('calc'); $('calc').innerHTML = calcHTML(); };
 $('backRes').onclick = () => { show('result'); update(); };
 const unfreeze = () => { st.ground = null; st.balls.forEach(b => { b.fix = null; }); };
 ['Db', 'Dj', 'tol', 'fr'].forEach(id => $(id).addEventListener('input', () => { store.set('pq-' + id, $(id).value); if (id !== 'tol') unfreeze(); if (st.jack) update(); }));
+$('okDeg').addEventListener('input', () => store.set('pq-okDeg', $('okDeg').value));
 // circumference measured with a tape or a string around the middle of the ball: diameter = circumference / π (a tape reads
 // the circumference to about 1 mm, so the diameter to about 0.3 mm, without a vernier)
 [['Cb', 'Db'], ['Cj', 'Dj']].forEach(([c, d]) => $(c).addEventListener('change', () => { const C = +$(c).value; if (!(C > 0)) return; store.set('pq-' + c, C); $(d).value = (C / Math.PI).toFixed(2); $(d).dispatchEvent(new Event('input')); }));
@@ -3426,6 +3428,7 @@ async function startShoot() {
   catch (e) { removeEventListener('deviceorientation', onOri); removeEventListener('devicemotion', onMot); $('shootFile').click(); return; }
   $('camera').hidden = false; $('zeroSheet').hidden = true; document.body.style.overflow = 'hidden';
   const v = $('video'); v.srcObject = stream; await v.play().catch(() => {});
+  OKDEG = Math.max(0.01, Math.min(5, +$('okDeg').value || 0.01));
   levelSince = 0; hold = null; bub = null; tS = null; camStart = performance.now(); loop();
 }
 // Phones with several cameras on the back: the browser may open the ultra-wide one (0.5×). Its picture shows the balls
@@ -3528,10 +3531,12 @@ const scrAngle = () => (screen.orientation && typeof screen.orientation.angle ==
 // swinging towards level comes from a moment when the phone was still tilted (the picture on screen lags the sensor)
 // The tilt is measured by the sensor and corrected in the calculation, so the phone only needs to be roughly level:
 // it locks as soon as it is within OKDEG of level and steady for HOLD, then vibrates and takes the photo by itself.
-// The lock now waits for the phone to be within half a degree of level (the tilt is still measured and corrected in the
-// calculation, but the closer to level, the less that correction matters). The sensor's reading is smoothed (about 0.15 s)
-// so that its noise does not hide a level phone; the tilt is shown in degrees while aiming.
-const OKDEG = 0.5, STILL = 10, WARM = 500, HOLD = 500, DRIFT = 0.4;   // degrees, degrees per second, ms, ms, degrees
+// The lock waits for the phone to be within OKDEG of level: 0.01 degree unless changed in the settings (the tilt is still
+// measured and corrected in the calculation, but the closer to level, the less that correction matters). The sensor's
+// reading is smoothed (about 0.3 s) so that its noise does not hide a level phone; the tilt is shown in degrees while
+// aiming, to two decimals near level, and the disc moves on a logarithmic scale so that a hundredth of a degree still
+// shows as a visible step.
+let OKDEG = 0.01; const STILL = 10, WARM = 500, HOLD = 500;   // degrees, degrees per second, ms, ms
 let hold = null, bub = null, tS = null;
 // colour of the tilt disc: red when far from level, through orange and yellow-green, to green when level
 const discCol = a => { const x = Math.max(0, Math.min(1, (a - OKDEG) / (4 - OKDEG))), h = a < OKDEG ? 120 : 95 * (1 - Math.pow(x, 0.5)), sat = h > 45 && h < 100 ? 62 : 80; return { h, sat }; };
@@ -3542,14 +3547,14 @@ function loop() {
   const cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.22;
   const has = tilt.b !== null;
   const now = performance.now();
-  if (has) { const rb = tilt.b - zero.b, rg = tilt.g - zero.g; if (!tS) tS = { b: rb, g: rg, t: now }; else { const k = 1 - Math.exp(-(now - tS.t) / 150); tS.b += (rb - tS.b) * k; tS.g += (rg - tS.g) * k; tS.t = now; } }
+  if (has) { const rb = tilt.b - zero.b, rg = tilt.g - zero.g; if (!tS) tS = { b: rb, g: rg, t: now }; else { const k = 1 - Math.exp(-(now - tS.t) / 300); tS.b += (rb - tS.b) * k; tS.g += (rg - tS.g) * k; tS.t = now; } }
   const db = has ? tS.b : 0, dg = has ? tS.g : 0;
   const ang = Math.hypot(db, dg), ok = has && ang < OKDEG;
   const still = !rot.length || Math.max(...rot) < STILL;
   const warm = now - camStart > WARM && $('video').videoWidth > 0;
-  // level and still: keep the readings; leaving level, moving the hand or drifting more than DRIFT starts again
+  // level and still: keep the readings; leaving level or moving the hand starts again
   if (ok && still && warm) {
-    if (!hold || Math.hypot(db - hold.b0, dg - hold.g0) > DRIFT) hold = { t0: now, b0: db, g0: dg, s: [] };
+    if (!hold) hold = { t0: now, b0: db, g0: dg, s: [] };
     hold.s.push([now, db, dg]);
   } else hold = null;
   const prog = hold ? Math.min(1, (now - hold.t0) / HOLD) : 0;
@@ -3566,7 +3571,7 @@ function loop() {
   // phone is level, and turns bright green while the phone is held level and still
   if (has) {
     const n = PQ.downFromTilt(db, dg, scrAngle()), m = Math.hypot(n[0], n[1]);
-    const deg = Math.asin(Math.min(1, m)) * 180 / Math.PI, off = R * 1.6 * Math.tanh(deg / 3);
+    const deg = Math.asin(Math.min(1, m)) * 180 / Math.PI, off = R * 1.6 * Math.min(1, Math.log10(1 + deg / OKDEG) / Math.log10(1 + 5 / OKDEG));
     const tx = cx + (m ? n[0] / m : 0) * off, ty = cy + (m ? n[1] / m : 0) * off;
     if (!bub) bub = { x: tx, y: ty }; else { bub.x += (tx - bub.x) * 0.35; bub.y += (ty - bub.y) * 0.35; }
     const { h, sat } = discCol(ang), Rd = R * 1.02;
@@ -3580,7 +3585,7 @@ function loop() {
   $('snap').style.visibility = has || now - camStart < 1500 ? 'hidden' : 'visible'; $('autoSnap').style.visibility = 'hidden';
   const t = $('lvlTxt');
   if (!has) t.textContent = now - camStart > 1500 ? 'เครื่องนี้ไม่มีเซนเซอร์วัดระดับ (เช่น คอมพิวเตอร์) เล็งลูกเป้าให้อยู่กลางเป้าแล้วกดปุ่มถ่าย' : 'เล็งไปที่ลูกเป้า จากนั้นถือโทรศัพท์ในแนวราบเพื่อให้ระบบเริ่มตรวจจับ';
-  else t.textContent = hold ? `ได้ระดับ ${ang.toFixed(1)}° ถือนิ่งไว้…` : `เอียง ${ang.toFixed(1)}° · ถือโทรศัพท์ให้ขนานกับพื้น แอปจะถ่ายเองเมื่อเอียงไม่เกิน ${OKDEG}°`;
+  else { const dp = ang < 1 ? 2 : 1; t.textContent = hold ? `ได้ระดับ ${ang.toFixed(dp)}° ถือนิ่งไว้…` : `เอียง ${ang.toFixed(dp)}° · ถือโทรศัพท์ให้ขนานกับพื้น แอปจะถ่ายเองเมื่อเอียงไม่เกิน ${OKDEG}°`; }
   // level and still for the whole of HOLD: take the frame now, with the tilt averaged over the last 0.3 s
   if (hold && prog >= 1 && auto && $('zeroSheet').hidden) {
     const last = hold.s.filter(x => now - x[0] <= 300), k = last.length || 1;
