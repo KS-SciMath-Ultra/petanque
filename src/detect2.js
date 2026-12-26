@@ -1491,6 +1491,139 @@ const PQD = (() => {
     const sunFrac = inl.reduce((a, q) => a + rays[q.j].wt * Math.min(3, q.p.v), 0) / Math.max(1e-9, inl.reduce((a, q) => a + Math.min(3, q.p.v), 0));
     return { cx: CX, cy: CY, r: c.r, a: c.r / k, b: c.r, phi: Math.atan2(u[1], u[0]), k, pts: inl.map(q => ({ x: q.p.X, y: q.p.Y })), inl: inl.length / N, cov: bins.reduce((a, b) => a + b, 0) / 36, rms, shade: rays.filter(r => r && r.wt < 1).length / N, sunFrac };
   }
-  return { prep, texture, midTexture, coarse, coarseOutline, verify, localHough, inside, edgeRefine, findJack, jackAt, findBoules, bouleAt, outline, check, textured, colourOutline, circleFit, discScore, groundTexture, downOf, groundLines, groundFromLines, squareness, sphereFit, coneRing, silhouette, focalFromSpheres, coneFitPts, coneRansac, ellRad, edgePrep, circleVotes, rayCheck, findBoulesEdge, lookAround, edgeOutline, edgeVerdict };
+
+  // ---- the ball's limb, found again at full size for measuring ----
+  // On gravel the ball's edge has little contrast and the stones just outside give stronger edges; a shadow next to the
+  // ball adds a dark band that looks like part of the ball. Each ray from the middle gives every clear step in a band
+  // around the expected outline; a step counts less when the inside next to it is as textured as the ground (a stone or
+  // shadowed gravel, not the smooth ball) or when the outside next to it is in shadow. A circle in the camera-squeezed
+  // picture (the outline of a sphere) is fitted through the best steps, arcs that sit outside it all together (a shadow)
+  // are left out, and the steps closest to the circle are the outline.
+  function limbOutline(img, start, cam, o = {}) {
+    const { w, h, ch } = img, n = w * h, r0 = o.rKnown || start.r;
+    const C = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+    for (let i = 0; i < n; i++) { const R = ch[0][i], G = ch[1][i], B = ch[2][i]; C[0][i] = 0.299 * R + 0.587 * G + 0.114 * B; C[1][i] = R - G; C[2][i] = (R + G) / 2 - B; }
+    const S = C.map(A => gauss(A, w, h, o.sig || 0.8)), Dd = { w, h }, sb = Math.max(2, r0 / 25), Lb = gauss(C[0], w, h, sb);
+    const prof = (x, y, dx, dy) => { let v = 0; for (let k = 0; k < 3; k++) { const a = at(S[k], Dd, x + 0.5 * dx, y + 0.5 * dy), b = at(S[k], Dd, x - 0.5 * dx, y - 0.5 * dy); if (isNaN(a) || isNaN(b)) return NaN; const t = EW[k] * (a - b); v += t * t; } return Math.sqrt(v); };
+    // fine detail relative to the local brightness (gravel in shadow is as detailed as gravel in the sun)
+    const texAt = (x, y) => { const a = at(S[0], Dd, x, y), b = at(Lb, Dd, x, y); return isNaN(a) || isNaN(b) ? NaN : 100 * Math.abs(a - b) / (b + 25); };
+    const lumAt = (x, y) => at(S[0], Dd, x, y);
+    let cx = start.cx, cy = start.cy, u = [1, 0], k = 1;
+    if (cam && cam.f) { const dx = cx - cam.u0, dy = cy - cam.v0, dd = Math.hypot(dx, dy); if (dd > 1) u = [dx / dd, dy / dd]; k = Math.cos(Math.atan(dd / cam.f)); }
+    const v = [-u[1], u[0]], N = o.N || 240;
+    const sq = (x, y) => { const rx = x - cx, ry = y - cy, a = rx * u[0] + ry * u[1], t = rx * v[0] + ry * v[1]; return [cx + a * k * u[0] + t * v[0], cy + a * k * u[1] + t * v[1]]; };
+    const dirOf = ph => { const ex = Math.cos(ph) / k * u[0] + Math.sin(ph) * v[0], ey = Math.cos(ph) / k * u[1] + Math.sin(ph) * v[1], L = Math.hypot(ex, ey); return [ex / L, ey / L, L]; };
+    // the ball's own texture (inside) and the ground's (outside), as references
+    const tin = [], tout = [], lout = [];
+    for (let j = 0; j < 72; j++) { const [dx, dy, L] = dirOf(2 * Math.PI * j / 72);
+      for (const q of [0.35, 0.5, 0.65]) { const t = texAt(cx + dx * q * r0 * L, cy + dy * q * r0 * L); if (!isNaN(t)) tin.push(t); }
+      for (const q of [1.3, 1.45, 1.6]) { const x = cx + dx * q * r0 * L, y = cy + dy * q * r0 * L, t = texAt(x, y), l = lumAt(x, y); if (!isNaN(t)) tout.push(t); if (!isNaN(l)) lout.push(l); } }
+    const med = A => { const B = A.slice().sort((a, b) => a - b); return B.length ? B[B.length >> 1] : NaN; };
+    let ballTex = med(tin), groundTex = med(tout); const Lg = med(lout);
+    let textured = groundTex > 2.2 * ballTex + 1.5, lo = o.lo || 0.88, hi = o.hi || 1.14, moved = 0;
+    // on textured ground the ball is the smooth disc: its middle, from the smooth region around the start (a start pulled
+    // towards a shadow or a stone is put back in the middle of the ball)
+    if (o.recentre !== false) {
+      const T = new Float32Array(n); for (let i = 0; i < n; i++) T[i] = 100 * Math.abs(S[0][i] - Lb[i]) / (Lb[i] + 25);
+      const Ts = gauss(T, w, h, Math.max(2, r0 / 12));
+      const tIn = [], tOut = [];
+      for (let j = 0; j < 72; j++) { const [dx, dy, L] = dirOf(2 * Math.PI * j / 72);
+        for (const q of [0.2, 0.4]) { const t = at(Ts, Dd, cx + dx * q * r0 * L, cy + dy * q * r0 * L); if (!isNaN(t)) tIn.push(t); }
+        for (const q of [1.4, 1.6]) { const t = at(Ts, Dd, cx + dx * q * r0 * L, cy + dy * q * r0 * L); if (!isNaN(t)) tOut.push(t); } }
+      const bi = med(tIn), go = med(tOut);
+      if (go > 2 * bi + 1) {
+        const thr = bi + 0.35 * (go - bi), step = Math.max(1, Math.round(r0 / 30)), R2 = (1.7 * r0) * (1.7 * r0);
+        const gw = Math.ceil(w / step), gh = Math.ceil(h / step), seen = new Uint8Array(gw * gh), q = [];
+        let best = -1, bd = 1e9;
+        for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) { const x = gx * step, y = gy * step, d = Math.hypot(x - cx, y - cy); if (d < 0.5 * r0 && Ts[y * w + x] < thr && d < bd) { bd = d; best = gy * gw + gx; } }
+        if (best >= 0) {
+          q.push(best); seen[best] = 1; let sx = 0, sy = 0, cnt = 0;
+          while (q.length) { const id = q.pop(), gx = id % gw, gy = (id - gx) / gw, x = gx * step, y = gy * step; sx += x; sy += y; cnt++;
+            for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = gx + ax, ny = gy + ay; if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue; const nid = ny * gw + nx; if (seen[nid]) continue; seen[nid] = 1;
+              const X = nx * step, Y = ny * step; if ((X - cx) * (X - cx) + (Y - cy) * (Y - cy) > R2) continue; if (Ts[Y * w + X] < thr) q.push(nid); } }
+          const area = cnt * step * step, rb = Math.sqrt(area / Math.PI), mx = sx / cnt, my = sy / cnt;
+          // the smooth disc is the ball shrunk by the smoothing; a disc of about the ball's size moves the start
+          if (rb > 0.55 * r0 && rb < 1.15 * r0 && Math.hypot(mx - cx, my - cy) > 0.04 * r0) { moved = Math.hypot(mx - cx, my - cy) / r0; cx = mx; cy = my; lo = Math.min(lo, 0.8); hi = Math.max(hi, 1.2); }
+        }
+      }
+    }
+    // the size is known (a level photo: the other balls): the middle from votes of the strong edges, each pointing a ball's
+    // radius along its gradient (both ways); the votes of the ball's whole outline meet in its middle, a shadow's do not
+    if (o.rKnown) {
+      const rk = o.rKnown, G = new Float32Array(n), GX = new Float32Array(n), GY = new Float32Array(n), vals = [];
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; let gx = 0, gy = 0, m = 0;
+        for (let c = 0; c < 3; c++) { const A = S[c], ax = EW[c] * (A[i + 1] - A[i - 1]) / 2, ay = EW[c] * (A[i + w] - A[i - w]) / 2; if (ax * ax + ay * ay > m) { m = ax * ax + ay * ay; gx = ax; gy = ay; } }
+        G[i] = Math.sqrt(m); GX[i] = gx; GY[i] = gy; if ((x + y) % 3 === 0) vals.push(G[i]); }
+      vals.sort((a, b) => a - b); const thr = vals[Math.floor(0.85 * vals.length)] || 1;
+      const acc = new Float32Array(n);
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x, g = G[i]; if (g < thr) continue;
+        const ux = GX[i] / g, uy = GY[i] / g, wv = Math.min(3, g / thr);
+        for (const sg of [-1, 1]) { const X = Math.round(x + sg * ux * rk), Y = Math.round(y + sg * uy * rk); if (X >= 0 && Y >= 0 && X < w && Y < h) acc[Y * w + X] += wv; } }
+      const As = gauss(acc, w, h, Math.max(1, rk / 25));
+      let bx = -1, by = -1, bv = 0;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { if ((x - cx) * (x - cx) + (y - cy) * (y - cy) > (0.6 * rk) * (0.6 * rk)) continue; const v = As[y * w + x]; if (v > bv) { bv = v; bx = x; by = y; } }
+      if (bx >= 0 && Math.hypot(bx - cx, by - cy) > 0.04 * rk) { moved = Math.hypot(bx - cx, by - cy) / rk; cx = bx; cy = by; }
+    }
+    const st = 0.2, rays = [];
+    for (let j = 0; j < N; j++) {
+      const ph = 2 * Math.PI * j / N, [dx, dy, L] = dirOf(ph), R0 = r0 * L, t0 = (lo - 0.04) * R0, t1 = (hi + 0.04) * R0, g = [];
+      for (let t = t0; t <= t1; t += st) g.push(prof(cx + dx * t, cy + dy * t, dx, dy));
+      if (g.some(isNaN)) { rays.push([]); continue; }
+      const srt = g.slice().sort((a, b) => a - b), noise = Math.max(0.6, srt[srt.length >> 1]), pk = [];
+      for (let q = 1; q < g.length - 1; q++) {
+        const t = t0 + q * st; if (t < lo * R0 || t > hi * R0) continue;
+        if (!(g[q] >= g[q - 1] && g[q] > g[q + 1] && g[q] >= 1.5 * noise)) continue;
+        const den = g[q - 1] - 2 * g[q] + g[q + 1], off = den < 0 ? 0.5 * (g[q - 1] - g[q + 1]) / den : 0, tt = t + off * st;
+        // the inside next to the step: smooth like the ball, or textured like the ground (a stone, shadowed gravel)?
+        let ti = 0, to = 0, ni = 0, no = 0;
+        for (const f of [0.05, 0.08, 0.11, 0.14]) for (const sd of [-1, 0, 1]) {
+          const ox = -dy * sd * 0.04 * R0, oy = dx * sd * 0.04 * R0;
+          const a = texAt(cx + dx * (tt - f * R0) + ox, cy + dy * (tt - f * R0) + oy), b = texAt(cx + dx * (tt + f * R0) + ox, cy + dy * (tt + f * R0) + oy);
+          if (!isNaN(a)) { ti += a; ni++; } if (!isNaN(b)) { to += b; no++; } }
+        ti = ni ? ti / ni : 0; to = no ? to / no : 0;
+        let wt = 1;
+        if (textured) { const lim = ballTex + 0.4 * (groundTex - ballTex); wt = ti <= lim ? 1 : Math.max(0.1, 1 - (ti - lim) / (groundTex - lim + 1e-6)); }
+        const Lo = lumAt(cx + dx * (tt + 0.1 * R0), cy + dy * (tt + 0.1 * R0)); if (!isNaN(Lo) && Lo < 0.72 * Lg) wt *= 0.4;
+        const X = cx + dx * tt, Y = cy + dy * tt, P = sq(X, Y);
+        pk.push({ x: P[0], y: P[1], X, Y, v: g[q] / noise, wt, t: tt / R0 });
+      }
+      pk.sort((a, b) => b.v * b.wt - a.v * a.wt); rays.push(pk.slice(0, 4));
+    }
+    const use = rays.map((r, j) => r.length ? j : -1).filter(j => j >= 0);
+    if (use.length < 0.35 * N) return null;
+    const tol = Math.max(0.45, 0.008 * r0);
+    const score = (c, tl) => { let sc = 0; const inl = []; for (const j of use) { let b = null, be = tl; for (const p of rays[j]) { const e = Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r); if (e < be) { be = e; b = p; } } if (b) { sc += b.wt * Math.min(3, b.v) * (1 - be / tl); inl.push({ j, p: b }); } } return { sc, inl }; };
+    let seed = 99; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    const da = (p, q) => { const d = Math.abs(p - q) % N; return Math.min(d, N - d); };
+    let best = null;
+    for (let it = 0; it < (o.iters || 700); it++) {
+      const a = use[Math.floor(rnd() * use.length)], b = use[Math.floor(rnd() * use.length)], c = use[Math.floor(rnd() * use.length)];
+      if (da(a, b) < N / 8 || da(b, c) < N / 8 || da(a, c) < N / 8) continue;
+      const pick = j => { const P = rays[j]; return P[rnd() < 0.6 ? 0 : Math.floor(rnd() * P.length)]; };
+      const c3 = circle3(pick(a), pick(b), pick(c)); if (!c3) continue;
+      if (c3.r < lo * r0 || c3.r > hi * r0 || Math.hypot(c3.cx - cx, c3.cy - cy) > (moved ? 0.15 : 0.25) * r0) continue;
+      const sc = score(c3, tol); if (!best || sc.sc > best.sc) best = { ...sc, c: c3 };
+    }
+    if (!best || best.inl.length < 0.3 * N) return null;
+    let c = best.c, inl = best.inl;
+    // a run of the outline outside the circle on one side (a shadow joined to the ball) is left out
+    for (let rep = 0; rep < 4; rep++) {
+      const f = circleFit(inl.map(q => ({ x: q.p.x, y: q.p.y }))); if (!f) break;
+      const res = inl.map(q => Math.hypot(q.p.x - f.cx, q.p.y - f.cy) - f.r), sg = 1.4826 * med(res.map(Math.abs)) + 0.05;
+      const sect = new Array(12).fill(null).map(() => []); inl.forEach((q, i) => sect[Math.floor(q.j * 12 / N) % 12].push(res[i]));
+      const bad = sect.map(A => A.length >= 4 && med(A) > Math.max(0.35, 1.5 * sg));
+      const keep = inl.filter((q, i) => !bad[Math.floor(q.j * 12 / N) % 12] && Math.abs(res[i]) < 3 * sg);
+      if (keep.length < 0.3 * N || keep.length === inl.length) { c = f; break; }
+      inl = keep; c = f;
+    }
+    // final: on every ray the step closest to the circle
+    const fin = score(c, Math.max(0.6, tol)).inl;
+    const res = fin.map(q => Math.hypot(q.p.x - c.cx, q.p.y - c.cy) - c.r), rms = Math.sqrt(res.reduce((a, e) => a + e * e, 0) / Math.max(1, res.length));
+    const bins = new Array(36).fill(0); fin.forEach(q => { bins[Math.floor(q.j * 36 / N) % 36] = 1; });
+    const rx = c.cx - cx, ry = c.cy - cy, aa = rx * u[0] + ry * u[1], tt = rx * v[0] + ry * v[1];
+    return { cx: cx + aa / k * u[0] + tt * v[0], cy: cy + aa / k * u[1] + tt * v[1], r: c.r, pts: fin.map(q => ({ x: q.p.X, y: q.p.Y })), inl: fin.length / N,
+      cov: bins.reduce((a, b) => a + b, 0) / 36, rms, textured, ballTex, groundTex, moved };
+  }
+  return { limbOutline, prep, texture, midTexture, coarse, coarseOutline, verify, localHough, inside, edgeRefine, findJack, jackAt, findBoules, bouleAt, outline, check, textured, colourOutline, circleFit, discScore, groundTexture, downOf, groundLines, groundFromLines, squareness, sphereFit, coneRing, silhouette, focalFromSpheres, coneFitPts, coneRansac, ellRad, edgePrep, circleVotes, rayCheck, findBoulesEdge, lookAround, edgeOutline, edgeVerdict };
 })();
 if (typeof module !== 'undefined') module.exports = PQD;

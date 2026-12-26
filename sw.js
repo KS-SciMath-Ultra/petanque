@@ -1,5 +1,5 @@
 // keeps the app working offline at the court
-const CACHE = 'petanque-v41';
+const CACHE = 'petanque-v42';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon25-192.png', './icon25-512.png', './icon25-180.png', './icon25-mask-512.png', './fonts/prompt-thai-400-normal.woff2', './fonts/prompt-latin-400-normal.woff2', './fonts/prompt-thai-500-normal.woff2', './fonts/prompt-latin-500-normal.woff2', './fonts/prompt-thai-600-normal.woff2', './fonts/prompt-latin-600-normal.woff2', './fonts/prompt-thai-700-normal.woff2', './fonts/prompt-latin-700-normal.woff2', './fonts/fonts.css'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
