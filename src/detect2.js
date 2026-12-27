@@ -1564,6 +1564,7 @@ const PQD = (() => {
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { if ((x - cx) * (x - cx) + (y - cy) * (y - cy) > (0.6 * rk) * (0.6 * rk)) continue; const v = As[y * w + x]; if (v > bv) { bv = v; bx = x; by = y; } }
       if (bx >= 0 && Math.hypot(bx - cx, by - cy) > 0.04 * rk) { moved = Math.hypot(bx - cx, by - cy) / rk; cx = bx; cy = by; }
     }
+    if (o.rKnown) { lo = Math.min(lo, 0.55); hi = Math.max(hi, 1.5); }
     const st = 0.2, rays = [];
     for (let j = 0; j < N; j++) {
       const ph = 2 * Math.PI * j / N, [dx, dy, L] = dirOf(ph), R0 = r0 * L, t0 = (lo - 0.04) * R0, t1 = (hi + 0.04) * R0, g = [];
@@ -1584,27 +1585,42 @@ const PQD = (() => {
         let wt = 1;
         if (textured) { const lim = ballTex + 0.4 * (groundTex - ballTex); wt = ti <= lim ? 1 : Math.max(0.1, 1 - (ti - lim) / (groundTex - lim + 1e-6)); }
         const Lo = lumAt(cx + dx * (tt + 0.1 * R0), cy + dy * (tt + 0.1 * R0)); if (!isNaN(Lo) && Lo < 0.72 * Lg) wt *= 0.4;
+        if (o.sun && dx * o.sun.x + dy * o.sun.y < -0.3) wt *= 0.15;   // the side towards the ball's own shadow (in sunshine)
         const X = cx + dx * tt, Y = cy + dy * tt, P = sq(X, Y);
         pk.push({ x: P[0], y: P[1], X, Y, v: g[q] / noise, wt, t: tt / R0 });
       }
       pk.sort((a, b) => b.v * b.wt - a.v * a.wt); rays.push(pk.slice(0, 4));
     }
     const use = rays.map((r, j) => r.length ? j : -1).filter(j => j >= 0);
+    if (o.debug) o.debug.rays = rays.map(r => r.map(p => [p.X, p.Y, p.v, p.wt])), o.debug.c = [cx, cy], o.debug.tex = [ballTex, groundTex, textured];
     if (use.length < 0.35 * N) return null;
     const tol = Math.max(0.45, 0.008 * r0);
     const score = (c, tl) => { let sc = 0; const inl = []; for (const j of use) { let b = null, be = tl; for (const p of rays[j]) { const e = Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r); if (e < be) { be = e; b = p; } } if (b) { sc += b.wt * Math.min(3, b.v) * (1 - be / tl); inl.push({ j, p: b }); } } return { sc, inl }; };
     let seed = 99; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
     const da = (p, q) => { const d = Math.abs(p - q) % N; return Math.min(d, N - d); };
     let best = null;
-    for (let it = 0; it < (o.iters || 700); it++) {
-      const a = use[Math.floor(rnd() * use.length)], b = use[Math.floor(rnd() * use.length)], c = use[Math.floor(rnd() * use.length)];
-      if (da(a, b) < N / 8 || da(b, c) < N / 8 || da(a, c) < N / 8) continue;
+    const rk = o.rKnown, cLim = rk ? 0.5 * r0 : (moved ? 0.15 : 0.25) * r0, rkT = o.rkTol || 0.12, rLo = rk ? (1 - rkT) * rk : lo * r0, rHi = rk ? (1 + rkT) * rk : hi * r0;
+    for (let it = 0; it < (o.iters || (rk ? 1400 : 700)); it++) {
       const pick = j => { const P = rays[j]; return P[rnd() < 0.6 ? 0 : Math.floor(rnd() * P.length)]; };
-      const c3 = circle3(pick(a), pick(b), pick(c)); if (!c3) continue;
-      if (c3.r < lo * r0 || c3.r > hi * r0 || Math.hypot(c3.cx - cx, c3.cy - cy) > (moved ? 0.15 : 0.25) * r0) continue;
+      let c3 = null;
+      if (rk && it % 2 === 0) {
+        // the size is known: two points on the outline and the radius give the middle (either side of the chord)
+        const a = use[Math.floor(rnd() * use.length)], b = use[Math.floor(rnd() * use.length)]; if (da(a, b) < N / 6) continue;
+        const p1 = pick(a), p2 = pick(b), mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2, dx = p2.x - p1.x, dy = p2.y - p1.y, dd = Math.hypot(dx, dy), rr = rk * (0.97 + 0.06 * rnd());
+        if (dd < 1e-6 || dd >= 2 * rr) continue;
+        const hgt = Math.sqrt(rr * rr - dd * dd / 4), ux = -dy / dd, uy = dx / dd, sgn = rnd() < 0.5 ? 1 : -1;
+        c3 = { cx: mx + sgn * hgt * ux, cy: my + sgn * hgt * uy, r: rr };
+      } else {
+        const a = use[Math.floor(rnd() * use.length)], b = use[Math.floor(rnd() * use.length)], c = use[Math.floor(rnd() * use.length)];
+        if (da(a, b) < N / 8 || da(b, c) < N / 8 || da(a, c) < N / 8) continue;
+        c3 = circle3(pick(a), pick(b), pick(c)); if (!c3) continue;
+      }
+      if (c3.r < rLo || c3.r > rHi || Math.hypot(c3.cx - cx, c3.cy - cy) > cLim) continue;
       const sc = score(c3, tol); if (!best || sc.sc > best.sc) best = { ...sc, c: c3 };
     }
-    if (!best || best.inl.length < 0.3 * N) return null;
+    const minIn = (o.sun && o.sun.k > 0.5 ? 0.2 : 0.3) * N;   // in clear sunshine one side of a ball is often lost in its shadow
+    if (o.debug) o.debug.best = best && { c: best.c, n: best.inl.length, sc: best.sc };
+    if (!best || best.inl.length < minIn) return null;
     let c = best.c, inl = best.inl;
     // a run of the outline outside the circle on one side (a shadow joined to the ball) is left out
     for (let rep = 0; rep < 4; rep++) {
@@ -1613,7 +1629,7 @@ const PQD = (() => {
       const sect = new Array(12).fill(null).map(() => []); inl.forEach((q, i) => sect[Math.floor(q.j * 12 / N) % 12].push(res[i]));
       const bad = sect.map(A => A.length >= 4 && med(A) > Math.max(0.35, 1.5 * sg));
       const keep = inl.filter((q, i) => !bad[Math.floor(q.j * 12 / N) % 12] && Math.abs(res[i]) < 3 * sg);
-      if (keep.length < 0.3 * N || keep.length === inl.length) { c = f; break; }
+      if (keep.length < minIn || keep.length === inl.length) { c = f; break; }
       inl = keep; c = f;
     }
     // final: on every ray the step closest to the circle
@@ -1624,6 +1640,6 @@ const PQD = (() => {
     return { cx: cx + aa / k * u[0] + tt * v[0], cy: cy + aa / k * u[1] + tt * v[1], r: c.r, pts: fin.map(q => ({ x: q.p.X, y: q.p.Y })), inl: fin.length / N,
       cov: bins.reduce((a, b) => a + b, 0) / 36, rms, textured, ballTex, groundTex, moved };
   }
-  return { limbOutline, prep, texture, midTexture, coarse, coarseOutline, verify, localHough, inside, edgeRefine, findJack, jackAt, findBoules, bouleAt, outline, check, textured, colourOutline, circleFit, discScore, groundTexture, downOf, groundLines, groundFromLines, squareness, sphereFit, coneRing, silhouette, focalFromSpheres, coneFitPts, coneRansac, ellRad, edgePrep, circleVotes, rayCheck, findBoulesEdge, lookAround, edgeOutline, edgeVerdict };
+  return { gauss, limbOutline, prep, texture, midTexture, coarse, coarseOutline, verify, localHough, inside, edgeRefine, findJack, jackAt, findBoules, bouleAt, outline, check, textured, colourOutline, circleFit, discScore, groundTexture, downOf, groundLines, groundFromLines, squareness, sphereFit, coneRing, silhouette, focalFromSpheres, coneFitPts, coneRansac, ellRad, edgePrep, circleVotes, rayCheck, findBoulesEdge, lookAround, edgeOutline, edgeVerdict };
 })();
 if (typeof module !== 'undefined') module.exports = PQD;

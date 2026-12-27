@@ -419,7 +419,7 @@ const probe = document.createElement('span'); probe.style.display = 'none'; docu
 const col = n => { probe.style.color = `var(${n})`; return getComputedStyle(probe).color; };
 const f2 = x => (Math.round(x * 100) / 100).toFixed(2), f1 = x => (Math.round(x * 10) / 10).toFixed(1), f4 = x => (Math.abs(x) < 5e-5 ? 0 : x).toFixed(4);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const APP_V = '2.6.1';
+const APP_V = '2.6.2';
 const embedded = window.self !== window.top;
 const st = { work: null, P: null, w: 0, h: 0, jack: null, balls: [], sel: [], mode: 'all', tool: null, trials: [], demo: null, zoom: true, view: null, calib: false };
 let M = null, msg = '', tab = 'home', view = 'home';
@@ -704,21 +704,105 @@ function edgeExact(c, ch, size, half, q, k, sx, sy, SW, src, loose) {
   return { cx: X(e.cx), cy: Y(e.cy), r: W(Math.sqrt(e.a * e.b)), pts, rays: null, ell: { cx: X(e.cx), cy: Y(e.cy), a: W(e.a), b: W(e.b), phi: e.phi }, ellPts: pts,
     sil: { inl: e.inl, cov: e.cov, rms: e.rms / q, contrast: 0, q: 0.45 + 0.5 * Math.min(1, e.cov / 0.7) * Math.max(0, 1 - e.rms / Math.max(1, 0.02 * R)), via: 'edge' }, look: lookOf(ch, size, { cx: e.cx, cy: e.cy, rMin: e.b }) };
 }
-function limbFinal(c, medR) {
+// a blur by repeated box filters (running sums: the cost does not grow with the radius)
+function boxBlur(A, w, h, r, passes) {
+  let S = Float32Array.from(A), T = new Float32Array(w * h); const n = 2 * r + 1;
+  for (let p = 0; p < passes; p++) {
+    for (let y = 0; y < h; y++) { const o = y * w; let a = 0; for (let k = -r; k <= r; k++) a += S[o + Math.min(w - 1, Math.max(0, k))];
+      for (let x = 0; x < w; x++) { T[o + x] = a / n; a += S[o + Math.min(w - 1, x + r + 1)] - S[o + Math.max(0, x - r)]; } }
+    for (let x = 0; x < w; x++) { let a = 0; for (let k = -r; k <= r; k++) a += T[Math.min(h - 1, Math.max(0, k)) * w + x];
+      for (let y = 0; y < h; y++) { S[y * w + x] = a / n; a += T[Math.min(h - 1, y + r + 1) * w + x] - T[Math.max(0, y - r) * w + x]; } }
+  }
+  return S;
+}
+// A level photo from the app: every boule looks about the same size. Balls the search missed (glare, a busy gravel
+// ground, a low-contrast edge) are looked for once more at that size, on a copy where a ball is 24 px across:
+// (1) strong edges vote for the point one radius away along their gradient (a round edge of that size piles its votes
+//     in its middle); (2) a disc with few fine edges inside (polished metal) in ground with many (gravel, sand), the
+//     edges counted relative to the local brightness so that a shadow does not look smooth.
+// Each place is first checked quickly (an edge at that radius along most directions from it), and only then measured
+// with the full-size outline (round all the way, the right size) before it is added.
+function sameSizeSearch() {
+  const good = st.balls.filter(b => b.limb && !b.outlier); if (!good.length || st.balls.length >= 13) return;
+  const rs = good.map(b => b.r).sort((a, b) => a - b), R = rs[rs.length >> 1];
+  const sc = Math.min(1, 24 / R), W = Math.max(8, Math.round(st.w * sc)), H = Math.max(8, Math.round(st.h * sc)), R2 = R * sc, n = W * H;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(st.work, 0, 0, W, H);
+  const d = g.getImageData(0, 0, W, H).data, L = new Float32Array(n);
+  for (let i = 0; i < n; i++) L[i] = 0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2];
+  const Ls = PQD.gauss(L, W, H, 1), Lf = Ls, Lb = boxBlur(L, W, H, Math.max(1, Math.round(R2 / 7)), 3);   // three box passes ≈ a wide blur, quicker
+  const GX = new Float32Array(n), GY = new Float32Array(n), G = new Float32Array(n), Q = new Float32Array(n), gv = [], qv = [];
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x;
+    GX[i] = (Ls[i + 1] - Ls[i - 1]) / 2; GY[i] = (Ls[i + W] - Ls[i - W]) / 2; G[i] = Math.hypot(GX[i], GY[i]);
+    Q[i] = Math.hypot(Lf[i + 1] - Lf[i - 1], Lf[i + W] - Lf[i - W]) / 2 / (Lb[i] + 25) * 100;
+    if ((x + 3 * y) % 7 === 0) { gv.push(G[i]); qv.push(Q[i]); } }
+  gv.sort((a, b) => a - b); qv.sort((a, b) => a - b);
+  const gt = gv[Math.floor(0.85 * gv.length)] || 1, qt = qv[Math.floor(0.6 * qv.length)] || 1;
+  const taken = [st.jack, ...st.balls].filter(Boolean), free = (cx, cy) => cx > R && cy > R && cx < st.w - R && cy < st.h - R && !taken.some(t => Math.hypot(t.cx - cx, t.cy - cy) < 1.8 * R);
+  const peaks = [];
+  // (1) votes
+  const acc = new Float32Array(n);
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x, gm = G[i]; if (gm < gt) continue;
+    const ux = GX[i] / gm, uy = GY[i] / gm, wv = Math.min(2, gm / gt);
+    for (const sg of [-1, 1]) for (const f of [0.97, 1, 1.03]) { const X = Math.round(x + sg * ux * R2 * f), Y = Math.round(y + sg * uy * R2 * f); if (X >= 0 && Y >= 0 && X < W && Y < H) acc[Y * W + X] += wv; } }
+  const A = boxBlur(acc, W, H, 1, 2), ref = good.map(b => A[Math.round(b.cy * sc) * W + Math.round(b.cx * sc)] || 0).sort((a, b) => a - b), refv = ref[ref.length >> 1] || 1;
+  const wr = Math.max(2, Math.round(0.5 * R2));
+  for (let y = wr; y < H - wr; y += 2) for (let x = wr; x < W - wr; x += 2) { const v = A[y * W + x]; if (v < 0.25 * refv) continue; let mx = true;
+    for (let dy = -wr; dy <= wr && mx; dy += 2) for (let dx = -wr; dx <= wr; dx += 2) if (A[(y + dy) * W + x + dx] > v) { mx = false; break; }
+    if (mx && free(x / sc, y / sc)) peaks.push({ cx: x / sc, cy: y / sc, v: v / refv, kind: 'vote' }); }
+  // (2) few fine edges inside, many around
+  const P = new Float32Array((W + 1) * H);
+  for (let y = 0; y < H; y++) { let a = 0; for (let x = 0; x < W; x++) { a += Q[y * W + x] > qt ? 1 : 0; P[y * (W + 1) + x + 1] = a; } }
+  const disc = (cx, cy, r) => { let sum = 0, cnt = 0; const ri = Math.floor(r);
+    for (let dy = -ri; dy <= ri; dy++) { const y = cy + dy; if (y < 0 || y >= H) continue; const w = Math.floor(Math.sqrt(r * r - dy * dy));
+      const x0 = Math.max(0, cx - w), x1 = Math.min(W - 1, cx + w); if (x1 < x0) continue; sum += P[y * (W + 1) + x1 + 1] - P[y * (W + 1) + x0]; cnt += x1 - x0 + 1; }
+    return [sum, cnt]; };
+  const stp = 3, GW = Math.ceil(W / stp), GH = Math.ceil(H / stp), SC = new Float32Array(GW * GH).fill(-1);
+  for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) { const x = gx * stp, y = gy * stp; if (x < R2 || y < R2 || x > W - R2 || y > H - R2) continue;
+    const [si, ni] = disc(x, y, 0.75 * R2), [so, no] = disc(x, y, 1.7 * R2), [sm, nm] = disc(x, y, 1.25 * R2);
+    if (ni > 10 && no - nm > 10) SC[gy * GW + gx] = (so - sm) / (no - nm) - si / ni; }
+  const wg = Math.max(1, Math.round(R2 / stp));
+  for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) { const v = SC[gy * GW + gx]; if (v < 0.1) continue; let mx = true;
+    for (let dy = -wg; dy <= wg && mx; dy++) for (let dx = -wg; dx <= wg; dx++) { const X = gx + dx, Y = gy + dy; if (X >= 0 && Y >= 0 && X < GW && Y < GH && SC[Y * GW + X] > v) { mx = false; break; } }
+    if (mx && free(gx * stp / sc, gy * stp / sc)) peaks.push({ cx: gx * stp / sc, cy: gy * stp / sc, v, kind: 'dens' }); }
+  // the strongest places of each kind, taken in turn; each is checked first with a smaller copy of the outline search
+  // (quick), and only a place that passes is measured at full size
+  const byKind = kd => peaks.filter(p => p.kind === kd).sort((a, b) => b.v - a.v).slice(0, 9);
+  const dv = byKind('dens'), vv = byKind('vote'), cand = [];
+  // objects the search found but dropped (an outline that took in part of a shadow looks too small or too big) first
+  (st.dropLog || []).slice(0, 6).forEach(d => { if (free(d.x, d.y)) cand.push({ cx: d.x, cy: d.y, v: 0, kind: 'drop' }); });
+  // in sunshine a ball and its shadow can make one smooth patch: the ball is at the end of it towards the sun
+  const sun = st.sun && st.sun.k > 0.5 ? st.sun : null, shift = (p, f) => p && sun ? { ...p, cx: p.cx + f * R * sun.x, cy: p.cy + f * R * sun.y } : null;
+  for (let i = 0; i < 9; i++) for (const p of [dv[i], shift(dv[i], 0.6), shift(dv[i], 1.2), vv[i]]) if (p && free(p.cx, p.cy) && !cand.some(c => Math.hypot(c.cx - p.cx, c.cy - p.cy) < 0.4 * R)) cand.push(p);
+  let added = 0;
+  const srcI = st.src || st.work, Rf = R * (srcI.width || srcI.videoWidth || st.w) / st.w;   // the radius in the full photo's pixels (outline fit errors are given in those)
+  const ok = (c, tol, cov, inl, rms) => c.limb && Math.abs(c.r / R - 1) <= tol && c.limb.cov >= cov && c.limb.inl >= inl && c.limb.rms <= rms;
+  for (const p of cand) {
+    if ([st.jack, ...st.balls].some(t => t && Math.hypot(t.cx - p.cx, t.cy - p.cy) < 1.8 * R)) continue;
+    const circ = (x, y) => { const pts = []; for (let k = 0; k < 36; k++) { const a = 2 * Math.PI * k / 36; pts.push({ x: x + R * Math.cos(a), y: y + R * Math.sin(a) }); } return pts; };
+    const c0 = limbFinal({ cx: p.cx, cy: p.cy, r: R, pts: circ(p.cx, p.cy), team: null, found: 'size' }, R, true, 36, { N: 96, iters: 500, rkTol: 0.05 });   // quick: a smaller copy, fewer directions, the size within 5 %
+    let c = null;
+    if (ok(c0, 0.08, 0.6, 0.4, 0.6 * Math.max(1, Rf / 36))) c = limbFinal({ ...c0, pts: circ(c0.cx, c0.cy), r: R, limb: null }, R, true);
+    if (!c || !ok(c, 0.06, 0.7, 0.45, 0.5)) continue;
+    st.balls.push(c); added++;
+  }
+  if (added) st.addedBySize = added;
+}
+function limbFinal(c, medR, only, rq = 90, lo) {
   if (!c || c.manual || !c.pts || c.pts.length < 8) return c;
   try {
-    const src = st.src || st.work, SW = src.width || src.videoWidth, SH = src.height || src.videoHeight, k = SW / st.w, rf = c.r * k, q = Math.min(1, 90 / rf);
+    const src = st.src || st.work, SW = src.width || src.videoWidth, SH = src.height || src.videoHeight, k = SW / st.w, rf = c.r * k, q = Math.min(1, rq / rf);
     if (rf * q < 12) return c;
     const half = Math.ceil(rf * q * 2.1) + 6, size = 2 * half, sx = c.cx * k - half / q, sy = c.cy * k - half / q, ch = cropCh(src, sx, sy, size, q);
     const cam = st.demo ? null : { f: frNow() * Math.max(SW, SH) * q, u0: (SW / 2 - sx) * q, v0: (SH / 2 - sy) * q };
     const toC = (x, y) => [(x * k - sx) * q, (y * k - sy) * q];
     // starts: the outline found so far, the round edge the search found, and (a level photo) the size the other balls have
-    const starts = [{ cx: half, cy: half, r: rf * q }];
-    if (c.ec && Math.hypot(c.ec.cx - c.cx, c.ec.cy - c.cy) > 0.04 * c.r) { const [x, y] = toC(c.ec.cx, c.ec.cy); starts.push({ cx: x, cy: y, r: c.ec.r * k * q }); }
+    const starts = only ? [] : [{ cx: half, cy: half, r: rf * q }];
+    if (!only && c.ec && Math.hypot(c.ec.cx - c.cx, c.ec.cy - c.cy) > 0.04 * c.r) { const [x, y] = toC(c.ec.cx, c.ec.cy); starts.push({ cx: x, cy: y, r: c.ec.r * k * q }); }
     let best = null;
     if (medR) starts.push({ cx: half, cy: half, r: medR * k * q, rKnown: medR * k * q });
     for (const s0 of starts) {
-      const e = PQD.limbOutline({ w: size, h: size, ch }, s0, cam, s0.rKnown ? { rKnown: s0.rKnown, recentre: false } : {});
+      const e = PQD.limbOutline({ w: size, h: size, ch }, s0, cam, { ...(s0.rKnown ? { rKnown: s0.rKnown, recentre: false } : {}), sun: st.sun || null, ...(lo || {}) });
       if (!e || e.cov < 0.5 || e.inl < 0.35 || e.rms > Math.max(0.7, 0.012 * s0.r) || Math.abs(e.r / s0.r - 1) > (e.moved ? 0.2 : 0.1)) continue;
       if (!e.textured && rf < 40) continue;   // a small ball on smooth ground: the colour-step outline found before is as good
       const sc = e.inl * e.cov / (1 + e.rms) - (medR ? 2 * Math.abs(e.r / q / k / medR - 1) : 0);
@@ -803,6 +887,7 @@ function findBalls() {
     const lvl = st.tilt && Math.hypot(st.tilt.b, st.tilt.g) < 3, rs = st.balls.filter(b => !b.outlier).map(b => b.r).sort((a, b) => a - b);
     const medR = lvl && rs.length >= 3 ? rs[rs.length >> 1] : null;
     st.balls = st.balls.map(b => limbFinal(b, medR)); tm('limb');
+    if (lvl) { sameSizeSearch(); tm('size'); }
   }
   st.sel = [];
   if (st.demo) st.balls.forEach(b => { let k = 0, d = 1e9; st.demo.boules.forEach((t, i) => { const e = Math.hypot(t.px.x * st.demo.sc - b.cx, t.px.y * st.demo.sc - b.cy); if (e < d) { d = e; k = i; } }); b.truth = st.demo.boules[k].edge; });
