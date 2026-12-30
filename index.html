@@ -2897,7 +2897,7 @@ const probe = document.createElement('span'); probe.style.display = 'none'; docu
 const col = n => { probe.style.color = `var(${n})`; return getComputedStyle(probe).color; };
 const f2 = x => (Math.round(x * 100) / 100).toFixed(2), f1 = x => (Math.round(x * 10) / 10).toFixed(1), f4 = x => (Math.abs(x) < 5e-5 ? 0 : x).toFixed(4);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const APP_V = '2.6.2';
+const APP_V = '2.6.3';
 const embedded = window.self !== window.top;
 const st = { work: null, P: null, w: 0, h: 0, jack: null, balls: [], sel: [], mode: 'all', tool: null, trials: [], demo: null, zoom: true, view: null, calib: false };
 let M = null, msg = '', tab = 'home', view = 'home';
@@ -4274,12 +4274,12 @@ const scrAngle = () => (screen.orientation && typeof screen.orientation.angle ==
 // swinging towards level comes from a moment when the phone was still tilted (the picture on screen lags the sensor)
 // The tilt is measured by the sensor and corrected in the calculation, so the phone only needs to be roughly level:
 // it locks as soon as it is within OKDEG of level and steady for HOLD, then vibrates and takes the photo by itself.
-// The lock waits for the phone to be within OKDEG = 0.1 degree of level (the tilt is still
-// measured and corrected in the calculation, but the closer to level, the less that correction matters). The sensor's
+// The lock waits for the phone to be within OKDEG = 0.5 degree of level, which a hand can hold (the tilt is still
+// measured and corrected in the calculation, so a phone half a degree from level measures as well as a level one). The sensor's
 // reading is smoothed (about 0.3 s) so that its noise does not hide a level phone; the tilt is shown in degrees while
 // aiming, to two decimals near level, and the disc moves on a logarithmic scale so that a hundredth of a degree still
 // shows as a visible step.
-const OKDEG = 0.1, STILL = 10, WARM = 500, HOLD = 500;   // degrees, degrees per second, ms, ms
+const OKDEG = 0.5, STILL = 10, WARM = 500, HOLD = 500;   // degrees, degrees per second, ms, ms
 let hold = null, bub = null, tS = null;
 // colour of the tilt disc: red when far from level, through orange and yellow-green, to green when level
 const discCol = a => { const x = Math.max(0, Math.min(1, (a - OKDEG) / (4 - OKDEG))), h = a < OKDEG ? 120 : 95 * (1 - Math.pow(x, 0.5)), sat = h > 45 && h < 100 ? 62 : 80; return { h, sat }; };
